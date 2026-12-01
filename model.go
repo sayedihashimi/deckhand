@@ -766,6 +766,9 @@ func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}}
 		}
 	case "q", "ctrl+c":
+		if m.padQuitBlocked() {
+			return m, nil // notes couldn't be saved: q again quits anyway
+		}
 		running := 0
 		for _, s := range m.sessions {
 			if s.Running() {
@@ -928,7 +931,7 @@ func (m *model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 
 func (m *model) quit() tea.Cmd {
 	_ = m.saveSessions()
-	m.saveAllPads()
+	_ = m.saveAllPads() // q has warned about a failure (padQuitBlocked)
 	// Save each running session's output while its emulator still has it.
 	// A temporary instance's sessions are deleted on exit, so it doesn't.
 	if !m.temp {

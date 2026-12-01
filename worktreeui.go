@@ -162,8 +162,11 @@ func (m *model) worktreeCreated(msg worktreeCreatedMsg) tea.Cmd {
 	s.creating.Store(false)
 	if msg.err != nil {
 		s.preparing.Store(false)
-		m.removeSession(s)
-		m.setFlash("Couldn't create the worktree: " + firstLine(msg.err.Error()))
+		text := "Couldn't create the worktree: " + firstLine(msg.err.Error())
+		if !m.removeSession(s) {
+			text += ". " + m.flash
+		}
+		m.setFlash(text)
 		return nil
 	}
 	w := msg.w
@@ -262,15 +265,20 @@ func (m *model) worktreeLikeSelected() tea.Cmd {
 	return m.startWorktreeSession(agent, startDir, repo, m.sel+1, s.group())
 }
 
-// removeSession ends a session and removes it from the list.
-func (m *model) removeSession(s *Session) {
+// removeSession ends a session and removes it from the list. Its notes go
+// to the archive (or are deleted, x's D) first: if that fails, it flashes
+// why, leaves the session as it was and returns false.
+func (m *model) removeSession(s *Session) bool {
 	i := m.indexOf(s)
 	if i < 0 {
-		return
+		return false
+	}
+	if what, err := m.padRemoved(s); err != nil {
+		m.setFlash(fmt.Sprintf("Couldn't %s the notes, so the session wasn't removed: %v", what, err))
+		return false
 	}
 	s.Kill()
 	removeSessionFiles(s.ID)
-	m.padRemoved(s) // its notes go to the archive, or are deleted (x's D)
 	m.sessions = slices.Delete(m.sessions, i, i+1)
 	if m.sel > i || (m.sel == i && m.sel >= len(m.sessions)) {
 		m.sel--
@@ -280,6 +288,7 @@ func (m *model) removeSession(s *Session) {
 	}
 	m.keepSelectionVisible()
 	_ = m.saveSessions()
+	return true
 }
 
 // Closing -----------------------------------------------------------------------
@@ -325,6 +334,12 @@ func (m *model) closeWorktreeSession(s *Session) {
 }
 
 func (m *model) startCloseCheck(s *Session) tea.Cmd {
+	// Save the notes now: once the worktree is gone, a failure to archive
+	// them would leave the session in the list without it.
+	if err := m.savePad(s.ID, m.pad(s), false); err != nil {
+		m.setFlash("Couldn't save the notes, so the session wasn't closed: " + err.Error())
+		return nil
+	}
 	s.closing.Store(true)
 	s.Kill()
 	s.mu.Lock()
@@ -382,8 +397,9 @@ func (m *model) closeKey(key string) tea.Cmd {
 		c.s.mu.Lock()
 		wt, branch := c.s.Worktree, c.s.Branch
 		c.s.mu.Unlock()
-		m.removeSession(c.s)
-		m.setFlash(fmt.Sprintf("Removed the session. Kept the worktree %s and branch %s.", wt, branch))
+		if m.removeSession(c.s) {
+			m.setFlash(fmt.Sprintf("Removed the session. Kept the worktree %s and branch %s.", wt, branch))
+		}
 	case "D":
 		m.closing = nil
 		m.setFlash("Deleting the worktree and branch…")
@@ -414,7 +430,7 @@ func (m *model) closeDone(msg closeDoneMsg) {
 		m.setFlash("Couldn't remove the worktree: " + firstLine(msg.err.Error()))
 		return
 	}
-	m.removeSession(msg.s)
+	removed := m.indexOf(msg.s) < 0 || m.removeSession(msg.s) // false: the notes stopped it
 	text := "Closed: " + strings.Join(msg.done, ", ")
 	if len(msg.done) == 0 {
 		text = "Closed the session"
@@ -424,6 +440,9 @@ func (m *model) closeDone(msg closeDoneMsg) {
 	}
 	if msg.note != "" {
 		text = msg.note + " " + text // first, so a long path can't push it out of the footer
+	}
+	if !removed {
+		text = m.flash + " " + text // removeSession's reason, first
 	}
 	m.setFlash(text)
 }
