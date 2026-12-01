@@ -284,7 +284,7 @@ Press `?` in the session list, or `F1` anywhere (also inside a session, the new-
 |---|---|
 | F5 (or ctrl+q, ctrl+]) | Back to the session list, showing it again if it's hidden. Every other key except F3, F5, F6 and F1 goes to the agent. |
 | F3 | Hide or show the session list, so the session gets the full width |
-| F6 | Open the session's scratch pad, or move to it if it's open (see [Scratch pad](#scratch-pad)). `esc` right after leaving the pad closes it |
+| F6 | Open the session's scratch pad, or move to it if it's open (see [Scratch pad](#scratch-pad)). `F6` in the pad closes it, and so does `esc` right after leaving the pad |
 | shift+PgUp / shift+PgDn | Scroll back through the output a page at a time |
 | F1 | Show the keys. deckhand keeps F1, so it doesn't reach the agent. `?` is typed text and goes to the agent. |
 
@@ -649,7 +649,7 @@ Each session has a scratch pad: a small text editor for notes about that session
 
 ![The api session with its scratch pad open below its terminal: a few notes, with the last line selected, ready to send with ctrl+enter. api's row in the list shows ✎ because its pad has notes.](docs/img/pad.png)
 
-- `e` in the list opens the selected session's pad and focuses it (an exited session's too, without starting it). Inside a session, `F6` opens the pad, or moves to it when it's open, and `F6` in the pad goes back to the terminal. `esc` in the pad also goes back to the terminal (after dropping a selection, if there is one), and a second `esc` within a second and a half closes the pad. After that, `esc` goes to the agent as usual.
+- `e` in the list opens the selected session's pad and focuses it (an exited session's too, without starting it). Inside a session, `F6` opens the pad, or moves to it when it's open, and `F6` in the pad closes it and goes back to the terminal, keeping the notes. `esc` in the pad goes back to the terminal and leaves the pad open (after dropping a selection, if there is one), and a second `esc` within a second and a half closes the pad. After that, `esc` goes to the agent as usual.
 - The pad takes about a third of the rows (`[pad] height`), and the agent's terminal is resized to the rows that are left. It gets them back when the pad closes. Whether the pad is open is saved for each session, so switching sessions shows each one's own pad, and it's open again after a restart. The pane with the keyboard has the highlighted border.
 - A session with notes shows ✎ on its first line in the list, before its age.
 
@@ -661,7 +661,8 @@ Each session has a scratch pad: a small text editor for notes about that session
 | arrows, home/end, PgUp/PgDn | Move. With ctrl: by word, or to the start or end of the pad. With shift: select |
 | ctrl+backspace, ctrl+delete | Delete a word |
 | ctrl+o | Open the pad's file in your editor (below) |
-| esc, F6 | Back to the terminal (or the list, for an exited session) |
+| esc | Back to the terminal (or the list, for an exited session), with the pad still open |
+| F6 | Close the pad and go back to the terminal (or the list). The notes are kept |
 | F5 | Back to the list |
 
 - **Sending** pastes the text into the session and presses Enter. When the program has turned on bracketed paste (Claude has), the text goes in as one paste, so a prompt of several lines arrives as one message; otherwise it's typed as it is, and each line ends with Enter. It sends mid-turn too: Claude queues it, as it does what you type. An exited session isn't sent anything: the footer says `session has exited · ⏎ resume first`.
@@ -674,7 +675,7 @@ Each session has a scratch pad: a small text editor for notes about that session
 
 ```toml
 [pad]
-key    = "f6"   # opens the pad and moves between it and the terminal; not a [list] key or F1
+key    = "f6"   # opens the pad or moves to it, and closes it from the pad; not a [list] key or F1
 height = 0.33   # a share of the rows, or a number of lines such as 12
 ```
 

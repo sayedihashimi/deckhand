@@ -94,9 +94,10 @@ var helpGroups = []helpGroup{
 		{keys: "F5 ctrl+q ctrl+]", desc: "back to the list", match: []string{defaultBackKey, "ctrl+q", "ctrl+]"}, footer: "F5 list"},
 		{keys: "shift+PgUp/Dn", desc: "scroll back", match: []string{"shift+pgup", "shift+pgdown"}},
 		{keys: "F3", desc: "hide / show the list", match: []string{defaultToggleKey}, footer: "F3 hide list"},
-		// [pad] key; withListKeys shows the configured one. esc closes the
-		// pad right after leaving it (padTerminalKey).
-		{keys: "F6", desc: "the scratch pad", match: []string{defaultPadKey, "esc"}, footer: "F6 notes"},
+		// [pad] key; withListKeys shows the configured one. It closes the
+		// pad from the pad (padKey), and esc closes it right after leaving
+		// it (padTerminalKey).
+		{keys: "F6", desc: "notes; F6 closes", match: []string{defaultPadKey, "esc"}, footer: "F6 notes"},
 		{keys: "F1", desc: "this help", match: []string{"f1"}, footer: "F1 help"},
 	}},
 	{helpDiff, []helpEntry{
@@ -149,7 +150,7 @@ var helpGroups = []helpGroup{
 			"left", "right", "up", "down", "home", "end", "pgup", "pgdown", "ctrl+left", "ctrl+right", "ctrl+home", "ctrl+end",
 			"enter", "shift+enter", "tab", "backspace", "shift+backspace", "ctrl+h", "delete", "ctrl+backspace", "alt+backspace", "ctrl+w", "ctrl+delete", "alt+delete"}},
 		{keys: "ctrl+o", desc: "open in your editor; reloads", match: []string{"ctrl+o"}, footer: "ctrl+o editor", short: "-"},
-		{keys: "esc F6 F5", desc: "terminal (esc esc closes); list", match: []string{"esc", defaultPadKey, defaultBackKey, "ctrl+q", "ctrl+]"}, footer: "esc terminal · F5 list", short: "esc · F5"},
+		{keys: "esc F6 F5", desc: "terminal; close (esc esc); list", match: []string{"esc", defaultPadKey, defaultBackKey, "ctrl+q", "ctrl+]"}, footer: "esc terminal · F6 close · F5 list", short: "esc · F6 · F5"},
 	}},
 }
 
