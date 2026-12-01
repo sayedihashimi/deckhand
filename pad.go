@@ -498,6 +498,12 @@ func (m *model) padKey(k tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+o":
 		m.padOpenEditor(s, p)
 		return nil
+	case "ctrl+v", "shift+insert", "ctrl+shift+v":
+		// Windows Terminal pastes these itself, and WezTerm ctrl+shift+v,
+		// as a bracketed paste (padPaste). A terminal that passes them on
+		// gets the clipboard read here.
+		padPasteClipboard(p)
+		return nil
 	}
 	before := p.ed.version
 	p.ed.editKey(k)
@@ -507,11 +513,50 @@ func (m *model) padKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// padPaste pastes into the focused pad (bracketed paste, or ctrl+v that the
-// terminal turned into one).
+// padPaste pastes a terminal's paste (a bracketed paste, which is what
+// Windows Terminal's ctrl+v and WezTerm's ctrl+shift+v send) into the
+// focused pad.
 func (m *model) padPaste(text string) {
 	if _, p := m.padFocused(); p != nil {
-		p.ed.insert(text, false)
+		p.paste(padPasteText(text))
+	}
+}
+
+// padPasteText is the text a terminal paste puts in the pad. In
+// win32-input-mode Bubble Tea's reader turns the CR and the LF of a line
+// break into a line break each, so a paste with CRLF line ends (WezTerm's,
+// on Windows) would have a blank line after every line, and a real blank
+// line can't be told from one of those. A terminal pastes the clipboard,
+// so when the clipboard has the same text but for that, its text is used.
+func padPasteText(text string) string {
+	if strings.ContainsAny(text, "\r\n") {
+		if clip, err := padClipboardRead(); err == nil && clip != "" && padSameLines(clip, text) {
+			return clip
+		}
+	}
+	return text
+}
+
+// padPasteClipboard pastes the clipboard into the pad (ctrl+v, shift+insert
+// and ctrl+shift+v when the terminal passes them on, and a right-click). The
+// footer says when there's nothing to paste.
+func padPasteClipboard(p *scratchPad) {
+	text, err := padClipboardRead()
+	switch {
+	case err != nil:
+		p.setNote(padClipboardProblem(err), true)
+	case cleanPadText(text) == "":
+		p.setNote("nothing to paste: the clipboard is empty", true)
+	default:
+		p.paste(text)
+	}
+}
+
+// paste pastes text at the cursor, in place of the selection.
+func (p *scratchPad) paste(text string) {
+	before := p.ed.version
+	p.ed.paste(text)
+	if p.ed.version != before {
 		p.editedAt = time.Now()
 	}
 }
@@ -810,6 +855,15 @@ func (m *model) padMouse(msg tea.MouseMsg) bool {
 		}
 	case tea.MouseClickMsg:
 		m.focus = focusPad
+		if ms.Button == tea.MouseRight {
+			// A terminal that pastes on right-click (Windows Terminal by
+			// default, WezTerm with a mouse binding) sends the click here
+			// instead, because deckhand reports the mouse. It pastes at
+			// the cursor, as it would there.
+			ps.dragging = false
+			padPasteClipboard(p)
+			return true
+		}
 		if ms.Button != tea.MouseLeft || y < 0 {
 			return true
 		}

@@ -144,7 +144,7 @@ var helpGroups = []helpGroup{
 	{helpPad, []helpEntry{
 		{keys: "ctrl+enter", desc: "send the selection or all (alt+⏎)", match: []string{"ctrl+enter", "alt+enter", "ctrl+j"}, footer: "ctrl+enter send", short: "^⏎ send"},
 		{keys: "ctrl+z ctrl+y", desc: "undo / redo", match: []string{"ctrl+z", "ctrl+y", "ctrl+shift+z"}, footer: "ctrl+z undo", short: "-"},
-		{keys: "ctrl+c x v a", desc: "copy, cut, paste, select all", match: []string{"ctrl+c", "ctrl+insert", "ctrl+x", "shift+delete", "ctrl+v", "shift+insert", "ctrl+a"}},
+		{keys: "ctrl+c x v a", desc: "copy, cut, paste (right-click), all", match: []string{"ctrl+c", "ctrl+insert", "ctrl+x", "shift+delete", "ctrl+v", "shift+insert", "ctrl+shift+v", "ctrl+a"}},
 		{keys: "arrows ctrl+⌫", desc: "move, delete; shift or drag selects", match: []string{
 			"left", "right", "up", "down", "home", "end", "pgup", "pgdown", "ctrl+left", "ctrl+right", "ctrl+home", "ctrl+end",
 			"enter", "shift+enter", "tab", "backspace", "shift+backspace", "ctrl+h", "delete", "ctrl+backspace", "alt+backspace", "ctrl+w", "ctrl+delete", "alt+delete"}},

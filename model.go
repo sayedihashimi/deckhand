@@ -327,6 +327,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, frameTick()
 
 	case tea.PasteMsg:
+		debugf("paste %d bytes", len(msg.Content))
 		if m.help != nil {
 			return m, nil
 		}

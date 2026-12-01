@@ -173,3 +173,55 @@ func TestE2EPadEditor(t *testing.T) {
 	h.send(keyF5 + "q")
 	h.waitExit(10 * time.Second)
 }
+
+// TestE2EPadPaste pastes into the pad every way a terminal does, with
+// win32-input-mode on as in Windows Terminal and WezTerm, and a file
+// standing in for the clipboard (DECKHAND_TEST_CLIPBOARD): a bracketed
+// paste with CRLF line ends (which the reader turns into two line breaks
+// each), an SGR right-click, and ctrl+v as a key record.
+func TestE2EPadPaste(t *testing.T) {
+	exe := buildDeckhand(t)
+	home := t.TempDir()
+	const id = "pad-0003"
+	saved := fmt.Sprintf(`[{"id":%q,"name":"docs","agent":"pwsh","dir":%q,"created":"2026-01-01T00:00:00Z"}]`, id, t.TempDir())
+	if err := os.WriteFile(filepath.Join(home, "sessions.json"), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	clip := filepath.Join(home, "clipboard.txt")
+	_ = os.WriteFile(clip, []byte("first line\r\n\r\nsecond line\r\n"), 0o600)
+	path := os.Getenv("SystemRoot") + `\System32`
+	h := startHarness(t, exe, append(wtEnv(home, path), "DECKHAND_TEST_CLIPBOARD="+clip), t.TempDir())
+
+	h.waitFor("docs", 10*time.Second)
+	h.wtType("e")
+	h.waitFor("ctrl+enter send", 5*time.Second)
+	h.send("\x1b[200~first line\r\n\r\nsecond line\r\n\x1b[201~")
+	h.waitFor("second line", 5*time.Second)
+
+	// A right-click in the pad pastes the clipboard at the cursor.
+	_ = os.WriteFile(clip, []byte("from the right-click"), 0o600)
+	x, y := -1, -1
+	for i, line := range strings.Split(h.screen(), "\n") {
+		if j := strings.Index(line, "first line"); j >= 0 {
+			x, y = len([]rune(line[:j])), i
+		}
+	}
+	if y < 0 {
+		t.Fatalf("no pad text on the screen:\n%s", h.screen())
+	}
+	h.send(fmt.Sprintf("\x1b[<2;%d;%dM\x1b[<2;%d;%dm", x+5, y+1, x+5, y+1))
+	h.waitFor("from the right-click", 5*time.Second)
+
+	// ctrl+v as a key record, as WezTerm sends it.
+	_ = os.WriteFile(clip, []byte(" and ctrl+v"), 0o600)
+	h.wtKey('V', 0x16, wtCtrl)
+	h.waitFor("and ctrl+v", 5*time.Second)
+	t.Logf("after pasting:\n%s", h.screen())
+
+	// Leaving the pad saves it: one line break for each CRLF.
+	h.wtKey(0x74, 0, 0) // F5
+	notes := filepath.Join(home, "notes", id+".md")
+	waitFile(t, notes, "first line\n\nsecond line\nfrom the right-click and ctrl+v", 5*time.Second)
+	h.wtType("q")
+	h.waitExit(10 * time.Second)
+}
