@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
+	"os"
 	"strings"
+	"syscall"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -9,12 +12,54 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The clipboard, for ctrl+c, ctrl+x and ctrl+v in the pad. Tests replace
-// them.
+// The clipboard, for ctrl+c, ctrl+x and pasting in the pad. Unit tests
+// replace them; e2e tests set DECKHAND_TEST_CLIPBOARD to a file that stands
+// in for it.
 var (
-	padClipboardWrite = func(s string) { _ = clipboard.WriteAll(s) }
-	padClipboardRead  = clipboard.ReadAll
+	padClipboardWrite = func(s string) {
+		if p := os.Getenv("DECKHAND_TEST_CLIPBOARD"); p != "" {
+			_ = os.WriteFile(p, []byte(s), 0o600)
+			return
+		}
+		_ = clipboard.WriteAll(s)
+	}
+	padClipboardRead = func() (string, error) {
+		if p := os.Getenv("DECKHAND_TEST_CLIPBOARD"); p != "" {
+			b, err := os.ReadFile(p)
+			return string(b), err
+		}
+		return clipboard.ReadAll()
+	}
 )
+
+// padClipboardProblem is the footer's message when reading the clipboard
+// for a paste fails. On Windows a clipboard with no text (only an image, or
+// files) fails with error 0, "The operation completed successfully".
+func padClipboardProblem(err error) string {
+	if errors.Is(err, syscall.Errno(0)) {
+		return "nothing to paste: the clipboard has no text"
+	}
+	return "Couldn't read the clipboard: " + err.Error()
+}
+
+// padSameLines reports whether two texts are the same but for their line
+// breaks being counted the way Bubble Tea's reader counts them in
+// win32-input-mode: each CR and each LF a line break of its own. Control
+// characters other than tabs don't count.
+func padSameLines(a, b string) bool {
+	norm := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			switch {
+			case r == '\r':
+				return '\n'
+			case r == '\n' || r == '\t' || !unicode.IsControl(r):
+				return r
+			}
+			return -1
+		}, s)
+	}
+	return norm(a) == norm(b)
+}
 
 // padEditor is the scratch pad's text editor (pad.go): a multi-line editor
 // with word wrap, a selection, undo and redo, and mouse positions.
@@ -251,6 +296,13 @@ func (e *padEditor) insert(s string, typed bool) {
 	}
 }
 
+// paste inserts pasted text at the cursor, in place of the selection, as
+// one undo step. Typing after it starts a new one.
+func (e *padEditor) paste(s string) {
+	e.insert(s, false)
+	e.endGroup()
+}
+
 func (e *padEditor) hasSelection() bool {
 	_, _, ok := e.selection()
 	return ok
@@ -378,8 +430,9 @@ func (e *padEditor) vertical(dy int, sel bool) {
 	e.goal = goal
 }
 
-// editKey handles an editing or moving key; false if it isn't one. Copy,
-// cut and paste use the clipboard (padClipboard).
+// editKey handles an editing or moving key; false if it isn't one. Copy
+// and cut use the clipboard (padClipboardWrite); pasting is padKey's, which
+// can say when the clipboard can't be read.
 func (e *padEditor) editKey(k tea.KeyPressMsg) bool {
 	key := k.String()
 	sel := strings.Contains(key, "shift+")
@@ -456,10 +509,6 @@ func (e *padEditor) changeKey(k tea.KeyPressMsg) bool {
 	case "ctrl+x", "shift+delete":
 		if s := e.cut(); s != "" {
 			padClipboardWrite(s)
-		}
-	case "ctrl+v", "shift+insert":
-		if s, err := padClipboardRead(); err == nil && s != "" {
-			e.insert(s, false)
 		}
 	default:
 		if k.Text == "" || k.Mod&(tea.ModCtrl|tea.ModAlt) != 0 {

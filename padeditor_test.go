@@ -212,7 +212,7 @@ func TestPadEditorClipboard(t *testing.T) {
 		t.Fatalf("cut: clipboard %q, text %q", clip, e.Value())
 	}
 	e.editKey(padKeyMsg(tea.KeyEnd, tea.ModCtrl))
-	e.editKey(padKeyMsg('v', tea.ModCtrl))
+	e.paste(clip) // ctrl+v is padKey's (TestPadPasteKeys)
 	if e.Value() != "two threeone " {
 		t.Fatalf("paste: %q", e.Value())
 	}
