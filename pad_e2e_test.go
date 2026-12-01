@@ -27,9 +27,23 @@ func waitFile(t *testing.T, path, want string, timeout time.Duration) {
 	t.Fatalf("%s: got %q, want %q", filepath.Base(path), got, want)
 }
 
+// e2ePadOpen reads the one saved session's pad_open from sessions.json.
+func e2ePadOpen(t *testing.T, home string) (open, ok bool) {
+	t.Helper()
+	var list []struct {
+		PadOpen bool `json:"pad_open"`
+	}
+	data, err := os.ReadFile(filepath.Join(home, "sessions.json"))
+	if err != nil || json.Unmarshal(data, &list) != nil || len(list) != 1 {
+		return false, false
+	}
+	return list[0].PadOpen, true
+}
+
 // TestE2EPad opens a session's scratch pad with e and with F6, types in it
 // and sends it to the fake Claude, which turned on bracketed paste and
-// records what it's sent: the text arrives as one paste, then Enter. The
+// records what it's sent: the text arrives as one paste, then Enter. F6 in
+// the pad closes it, saving the notes, and F6 brings it back with them. The
 // pad shows ✎ in the list, is still there after a restart, and removing the
 // session (x, keeping the notes) archives it.
 func TestE2EPad(t *testing.T) {
@@ -74,12 +88,24 @@ func TestE2EPad(t *testing.T) {
 	waitFile(t, input, "\x1b[200~ask about retries\x1b[201~\r", 10*time.Second)
 	h.waitFor("sent 1 line", 5*time.Second)
 
-	// F6 to the terminal and back, a second line, then ctrl+enter sends the
-	// whole pad as one paste.
+	// F6 in the pad closes it: the pane goes, the terminal gets its rows
+	// back (sessions.json has it closed) and the notes are saved. F6 brings
+	// it back with them. Then a second line, and ctrl+enter sends the whole
+	// pad as one paste.
+	notes := filepath.Join(home, "notes", id+".md")
 	h.wtKey(vkF6, 0, 0)
+	h.waitGone("scratch pad", 5*time.Second)
 	h.waitGone("ctrl+enter send", 5*time.Second)
+	waitFile(t, notes, "ask about retries", 5*time.Second)
+	if open, ok := e2ePadOpen(t, home); !ok || open {
+		t.Fatalf("sessions.json should have the pad closed (found %v, open %v)", ok, open)
+	}
+	if strings.Contains(h.screen(), "ask about retries") {
+		t.Errorf("the closed pad still shows:\n%s", h.screen())
+	}
 	h.wtKey(vkF6, 0, 0)
 	h.waitFor("ctrl+enter send", 5*time.Second)
+	h.waitFor("ask about retries", 5*time.Second)
 	h.wtKey(vkReturn, '\r', 0)
 	h.wtType("then run the tests")
 	h.waitFor("then run the tests", 5*time.Second)
@@ -90,7 +116,6 @@ func TestE2EPad(t *testing.T) {
 	// The list marks it; the notes are saved when focus leaves the pad.
 	h.wtKey(vkF5, 0, 0)
 	h.waitFor("✎", 5*time.Second)
-	notes := filepath.Join(home, "notes", id+".md")
 	waitFile(t, notes, "ask about retries\nthen run the tests", 5*time.Second)
 	t.Logf("with the pad:\n%s", h.screen())
 	h.wtType("q")
@@ -99,11 +124,8 @@ func TestE2EPad(t *testing.T) {
 	h.waitExit(15 * time.Second)
 
 	// After a restart the pad is open again, with its notes.
-	var list []struct {
-		PadOpen bool `json:"pad_open"`
-	}
-	data, _ := os.ReadFile(filepath.Join(home, "sessions.json"))
-	if err := json.Unmarshal(data, &list); err != nil || len(list) != 1 || !list[0].PadOpen {
+	if open, ok := e2ePadOpen(t, home); !ok || !open {
+		data, _ := os.ReadFile(filepath.Join(home, "sessions.json"))
 		t.Fatalf("sessions.json should remember the open pad: %s", data)
 	}
 	h = startHarness(t, exe, env, t.TempDir())

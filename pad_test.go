@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,14 +130,14 @@ func TestPadLayout(t *testing.T) {
 	if _, gh := m.sessionSize(s); gh != h {
 		t.Errorf("closed again: %d rows", gh)
 	}
-	// F6 opens it again and focuses it; F6 goes back to the terminal.
+	// F6 opens it again and focuses it; esc goes back to the terminal.
 	m.handleKey(tea.KeyPressMsg{Code: tea.KeyF6})
 	if !s.PadOpen || m.focus != focusPad {
 		t.Fatalf("F6: open %v, focus %v", s.PadOpen, m.focus)
 	}
-	m.handleKey(tea.KeyPressMsg{Code: tea.KeyF6})
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.focus != focusTerminal || !s.PadOpen {
-		t.Fatalf("F6 in the pad: focus %v", m.focus)
+		t.Fatalf("esc in the pad: open %v, focus %v", s.PadOpen, m.focus)
 	}
 	// A late esc goes to the agent and leaves the pad open.
 	m.padStore().escAt = time.Now().Add(-2 * padEscWindow)
@@ -144,6 +145,95 @@ func TestPadLayout(t *testing.T) {
 	if !s.PadOpen {
 		t.Error("a late esc closed the pad")
 	}
+}
+
+// The pad key in the pad closes it: the notes are saved, the terminal gets
+// focus and its rows back, and sessions.json has it closed. From the
+// terminal it opens the pad, or focuses it when it's open. A custom [pad]
+// key does the same.
+func TestPadKeyCloses(t *testing.T) {
+	old := padOpts
+	t.Cleanup(func() { padOpts = old })
+	for _, c := range []struct {
+		name string
+		key  tea.KeyPressMsg
+	}{
+		{"f6", tea.KeyPressMsg{Code: tea.KeyF6}},
+		{"f7", tea.KeyPressMsg{Code: tea.KeyF7}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			padOpts = defaultPadSettings()
+			padOpts.key = c.name
+			m := padModel(t, "api")
+			s := m.sessions[0]
+			s.running = true
+			m.focus = focusTerminal
+			_, h := m.termSize()
+			rows := padRowsFor(h)
+
+			// Closed: the key opens it and focuses it.
+			m.handleKey(c.key)
+			if !s.PadOpen || m.focus != focusPad || s.viewRows != h-rows {
+				t.Fatalf("open: open %v, focus %v, %d rows, want %d", s.PadOpen, m.focus, s.viewRows, h-rows)
+			}
+			if open, ok := savedPadOpen(t); !ok || !open {
+				t.Errorf("sessions.json should have the pad open (found %v, open %v)", ok, open)
+			}
+			padType(m, "ask about retries")
+
+			// In the pad: it closes it.
+			m.handleKey(c.key)
+			if s.PadOpen || m.focus != focusTerminal {
+				t.Fatalf("close: open %v, focus %v", s.PadOpen, m.focus)
+			}
+			if s.viewRows != h {
+				t.Errorf("the terminal has %d rows, want %d", s.viewRows, h)
+			}
+			if data, err := os.ReadFile(padPath(s.ID)); err != nil || string(data) != "ask about retries" {
+				t.Errorf("notes: %q, %v", data, err)
+			}
+			if open, ok := savedPadOpen(t); !ok || open {
+				t.Errorf("sessions.json should have the pad closed (found %v, open %v)", ok, open)
+			}
+
+			// It comes back with the notes.
+			m.handleKey(c.key)
+			if !s.PadOpen || m.focus != focusPad || m.pad(s).ed.Value() != "ask about retries" {
+				t.Fatalf("reopen: open %v, focus %v, %q", s.PadOpen, m.focus, m.pad(s).ed.Value())
+			}
+
+			// Open, from the terminal: esc leaves it open, the key focuses it.
+			m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+			if !s.PadOpen || m.focus != focusTerminal {
+				t.Fatalf("esc: open %v, focus %v", s.PadOpen, m.focus)
+			}
+			m.padStore().escAt = time.Time{} // no esc esc
+			m.handleKey(c.key)
+			if !s.PadOpen || m.focus != focusPad {
+				t.Fatalf("focus: open %v, focus %v", s.PadOpen, m.focus)
+			}
+
+			// esc esc still closes it.
+			m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+			m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+			if s.PadOpen || m.focus != focusTerminal || s.viewRows != h {
+				t.Errorf("esc esc: open %v, focus %v, %d rows", s.PadOpen, m.focus, s.viewRows)
+			}
+		})
+	}
+}
+
+// savedPadOpen reads the first session's pad_open from sessions.json.
+func savedPadOpen(t *testing.T) (open, ok bool) {
+	t.Helper()
+	var list []struct {
+		PadOpen bool `json:"pad_open"`
+	}
+	data, err := os.ReadFile(filepath.Join(dataDir(), "sessions.json"))
+	if err != nil || json.Unmarshal(data, &list) != nil || len(list) == 0 {
+		return false, false
+	}
+	return list[0].PadOpen, true
 }
 
 // emuInput collects what a session's emulator sends to the program.
