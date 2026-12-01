@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -181,7 +182,11 @@ func writePadFile(id, text string, keep bool) error {
 	if err := os.WriteFile(tmp, []byte(text), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	if err := os.Rename(tmp, p); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func readPadFile(id string) (string, error) {
@@ -222,6 +227,8 @@ type scratchPad struct {
 	stamp    fileStamp // the file as last written or read
 	watch    bool      // opened in the external editor: reload when it changes
 	checked  time.Time // when the file was last checked for changes
+	saveErr  error     // the last save failed: the notes are only in memory
+	failedAt time.Time // when it failed, so autosave waits before trying again
 
 	note    string // a short message in the footer ("sent 3 lines")
 	noteAt  time.Time
@@ -239,6 +246,8 @@ type padState struct {
 	clickX    int
 	clickY    int
 	deleteFor string // the session x is removing with its notes deleted
+
+	quitWarnAt time.Time // q warned that notes couldn't be saved; q again soon quits
 }
 
 // padSaveDelay is how long after typing stops the pad is saved.
@@ -250,6 +259,10 @@ const padEscWindow = 1500 * time.Millisecond
 
 // padWatchEvery is how often a pad open in the external editor is checked.
 const padWatchEvery = 300 * time.Millisecond
+
+// padQuitWindow is how soon after q's warning about unsaved notes a second
+// q quits anyway.
+const padQuitWindow = 4 * time.Second
 
 func (m *model) padStore() *padState {
 	if m.pads == nil {
@@ -301,31 +314,84 @@ func (p *scratchPad) setNote(text string, isErr bool) {
 	p.note, p.noteAt, p.noteErr = text, time.Now(), isErr
 }
 
+// padSaveErrNote starts the note a failed save shows.
+const padSaveErrNote = "Couldn't save the notes: "
+
 // savePad writes a pad if it changed since it was last saved. keep writes
-// even empty notes, for the external editor.
-func (m *model) savePad(id string, p *scratchPad, keep bool) {
+// even empty notes, for the external editor. The pad counts as saved only
+// once the write succeeds; until then autosave tries again.
+func (m *model) savePad(id string, p *scratchPad, keep bool) error {
 	if p.ed.version == p.saved && !keep {
-		return
+		return nil
 	}
-	p.saved = p.ed.version
 	if m.temp {
-		return // a temporary window's pads aren't saved
+		p.saved = p.ed.version // a temporary window's pads aren't saved
+		return nil
 	}
+	version := p.ed.version
 	if err := writePadFile(id, p.ed.Value(), keep); err != nil {
-		p.setNote("Couldn't save the notes: "+err.Error(), true)
-		return
+		p.saveErr, p.failedAt = err, time.Now()
+		p.setNote(padSaveErrNote+err.Error(), true)
+		return err
 	}
+	p.saved = version
 	p.stamp = stampOf(padPath(id))
+	if p.saveErr != nil {
+		p.saveErr, p.failedAt = nil, time.Time{}
+		if p.noteErr && strings.HasPrefix(p.note, padSaveErrNote) {
+			p.note = "" // saved after all
+		}
+	}
+	return nil
 }
 
-// saveAllPads saves every pad with unsaved changes (on quit).
-func (m *model) saveAllPads() {
+// saveAllPads saves every pad with unsaved changes (on quit). It tries
+// them all, and returns every failure.
+func (m *model) saveAllPads() error {
 	if m.pads == nil {
-		return
+		return nil
 	}
+	var errs []error
 	for id, p := range m.pads.pads {
-		m.savePad(id, p, false)
+		if err := m.savePad(id, p, false); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", m.sessionName(id), err))
+		}
 	}
+	return errors.Join(errs...)
+}
+
+// sessionName is the name of the session with this ID, or the ID.
+func (m *model) sessionName(id string) string {
+	for _, s := range m.sessions {
+		if s.ID == id {
+			return s.Name
+		}
+	}
+	return id
+}
+
+// padQuitBlocked runs before q quits: it saves every pad, and when one
+// can't be saved, it warns and reports true, so this q doesn't quit. A
+// second q soon after quits anyway.
+func (m *model) padQuitBlocked() bool {
+	ps := m.padStore()
+	if m.saveAllPads() == nil {
+		ps.quitWarnAt = time.Time{}
+		return false
+	}
+	if !ps.quitWarnAt.IsZero() && time.Since(ps.quitWarnAt) < padQuitWindow {
+		return false
+	}
+	var names []string
+	for id, p := range ps.pads {
+		if p.saveErr != nil {
+			names = append(names, fmt.Sprintf("%q", m.sessionName(id)))
+		}
+	}
+	slices.Sort(names)
+	ps.quitWarnAt = time.Now()
+	m.setFlash("Couldn't save the notes for " + strings.Join(names, ", ") + "; press q again to quit anyway")
+	return true
 }
 
 // padFocused is the pad that has the keyboard, if any.
@@ -353,9 +419,13 @@ func (m *model) padTick(now time.Time) {
 			p.checked = now
 			m.reloadPad(id, p)
 		}
-		if p.ed.version != p.saved && (p != focused || now.Sub(p.editedAt) >= padSaveDelay) {
-			m.savePad(id, p, false)
+		if p.ed.version == p.saved || (p == focused && now.Sub(p.editedAt) < padSaveDelay) {
+			continue
 		}
+		if p.saveErr != nil && now.Sub(p.failedAt) < padSaveDelay {
+			continue // it just failed: wait before trying again
+		}
+		_ = m.savePad(id, p, false)
 	}
 }
 
@@ -377,6 +447,7 @@ func (m *model) reloadPad(id string, p *scratchPad) {
 	}
 	p.ed.setValue(text)
 	p.saved = p.ed.version
+	p.saveErr = nil // the file has the pad's text now
 	p.setNote("reloaded from the editor", false)
 	if m.dirty != nil {
 		m.dirty.Store(true)
@@ -607,7 +678,9 @@ func (m *model) padOpenEditor(s *Session, p *scratchPad) {
 		p.setNote("a temporary window doesn't save its notes, so there's no file to open", true)
 		return
 	}
-	m.savePad(s.ID, p, true)
+	if err := m.savePad(s.ID, p, true); err != nil {
+		return // the note says why; the editor would open a stale file
+	}
 	path := padPath(s.ID)
 	prog, args, err := expandTemplate(padEditorTemplate(openSettings, exec.LookPath), path)
 	if err == nil {
@@ -639,32 +712,44 @@ func (m *model) padConfirmRemove(s *Session) {
 	}}
 }
 
-// padRemoved archives a removed session's notes, or deletes them when x was
-// answered with D, and forgets its pad.
-func (m *model) padRemoved(s *Session) {
+// padRemoved archives a session's notes before the session is removed, or
+// deletes them when x was answered with D, then forgets its pad. It runs
+// before anything else is removed. When it fails, it returns what it
+// couldn't do ("save", "archive" or "delete"): the pad is kept, and the
+// session should be too.
+func (m *model) padRemoved(s *Session) (string, error) {
 	ps := m.padStore()
 	del := ps.deleteFor == s.ID
 	ps.deleteFor = ""
-	p := m.pad(s)
-	delete(ps.pads, s.ID)
 	if m.temp || !validID(s.ID) {
-		return
+		delete(ps.pads, s.ID)
+		return "", nil
 	}
 	if del {
-		_ = os.Remove(padPath(s.ID))
-		return
+		if err := os.Remove(padPath(s.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "delete", err
+		}
+		delete(ps.pads, s.ID)
+		return "", nil
 	}
-	m.savePad(s.ID, p, false)
-	if _, err := os.Stat(padPath(s.ID)); err != nil {
-		return // no notes
+	if err := m.savePad(s.ID, m.pad(s), false); err != nil {
+		return "save", err
+	}
+	if _, err := os.Stat(padPath(s.ID)); errors.Is(err, os.ErrNotExist) {
+		delete(ps.pads, s.ID) // no notes
+		return "", nil
+	} else if err != nil {
+		return "archive", err
 	}
 	dir := filepath.Join(notesDir(), "archive")
-	if err := os.MkdirAll(dir, 0o700); err == nil {
-		err = os.Rename(padPath(s.ID), filepath.Join(dir, archiveName(s.ID, s.Name)))
-		if err != nil {
-			m.setFlash("Couldn't archive the notes: " + err.Error())
-		}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "archive", err
 	}
+	if err := os.Rename(padPath(s.ID), filepath.Join(dir, archiveName(s.ID, s.Name))); err != nil {
+		return "archive", err
+	}
+	delete(ps.pads, s.ID)
+	return "", nil
 }
 
 // Drawing --------------------------------------------------------------------

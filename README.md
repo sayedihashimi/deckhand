@@ -668,6 +668,7 @@ Each session has a scratch pad: a small text editor for notes about that session
 - **ctrl+enter** needs a terminal that reports it: Windows Terminal and WezTerm do (see [Inside a session](#inside-a-session)). Elsewhere, use alt+enter.
 - **Your editor:** `ctrl+o` saves the pad and opens its file with the editor `o` uses (`[open] editor`, else VS Code, else Notepad), with the file's path in place of `{dir}`. When the file changes, deckhand reloads the pad; `ctrl+z` brings back what the pad had before.
 - **Storage:** the notes are a Markdown file per session, `%LOCALAPPDATA%\deckhand\notes\<session id>.md` (under `DECKHAND_HOME` when it's set); nothing is written to your repos. They're saved a second after you stop typing, when you leave the pad, when you switch sessions and when you quit. An empty pad has no file. Each save writes a temporary file and renames it, as `sessions.json` is saved.
+- **When a save fails** (say, another program holds the file), the footer says why, and deckhand tries again a second later, until it works. `ctrl+o` doesn't open the editor until the notes are saved. `x` doesn't remove the session if its notes can't be saved, archived or deleted: it says why and leaves the session as it was. `q` says which notes it couldn't save and doesn't quit; press `q` again within a few seconds to quit anyway.
 - **Removing a session** (`x`) keeps its notes in `notes\archive\<session id> <name>.md`; answer `D` instead of `y` to delete them. A fork (`f`) or a new session with shift+enter starts with an empty pad.
 
 ```toml

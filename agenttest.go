@@ -202,12 +202,16 @@ func (m *model) discardTest() {
 func (m *model) finishDiscard() {
 	t := m.test
 	m.test = nil
-	m.removeSession(t.s)
+	removed := m.indexOf(t.s) < 0 || m.removeSession(t.s)
 	if i := m.indexOf(t.prevSel); i >= 0 {
 		m.selectSession(i)
 	}
 	if m.cfg != nil {
-		m.cfg.setStatus("Discarded the test session.", false)
+		if removed {
+			m.cfg.setStatus("Discarded the test session.", false)
+		} else {
+			m.cfg.setStatus(m.flash, true)
+		}
 	}
 }
 
