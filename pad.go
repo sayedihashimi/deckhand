@@ -22,7 +22,7 @@ import (
 // works and send them into the session (ctrl+enter).
 //
 //   - e in the list opens the selected session's pad; F6 ([pad] key) in a
-//     session opens it and moves between the pad and the terminal. esc goes
+//     session opens or focuses it, and F6 in the pad closes it. esc goes
 //     back to the terminal, and esc again soon after closes the pad.
 //   - The agent's terminal gets the rows the pad doesn't use, so its PTY is
 //     resized when the pad opens or closes. Whether the pad is open is kept
@@ -37,7 +37,7 @@ import (
 
 // padSettings come from [pad] in the config file.
 type padSettings struct {
-	key   string  // opens the pad and switches focus, as Bubble Tea names it
+	key   string  // opens or focuses the pad, and closes it; as Bubble Tea names it
 	share float64 // the pad's share of the rows below the header, or 0
 	lines int     // or its height in lines, when set
 }
@@ -479,7 +479,9 @@ func (m *model) padKey(k tea.KeyPressMsg) tea.Cmd {
 		m.focus = focusSidebar
 		return nil
 	case padOpts.key != "" && key == padOpts.key:
+		// The pad key closes the pad (esc leaves it open).
 		m.padLeave(s)
+		m.setPadOpen(s, false)
 		return nil
 	}
 	switch key {
