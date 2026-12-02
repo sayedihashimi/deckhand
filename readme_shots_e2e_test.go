@@ -187,6 +187,14 @@ event Stop
 	notes := filepath.Join(src, "notes")
 	_ = os.MkdirAll(notes, 0o755)
 
+	// billing: an exited Claude session, not started in this run, with its
+	// saved screen and a transcript for the conversation view (v).
+	billing := filepath.Join(src, "billing")
+	g.init(billing, "main")
+	g.commit(billing, "invoice.go", "package billing\n", "Start billing")
+	billingConv := filepath.Join(home, "billing.jsonl")
+	writeShotTranscript(t, billingConv, billingTranscript())
+
 	type saved struct {
 		ID         string    `json:"id"`
 		Name       string    `json:"name"`
@@ -201,6 +209,7 @@ event Stop
 		Branch     string    `json:"branch,omitempty"`
 		BaseBranch string    `json:"base_branch,omitempty"`
 		Group      string    `json:"group,omitempty"`
+		Transcript string    `json:"transcript_path,omitempty"`
 	}
 	now := time.Now()
 	list := []saved{
@@ -210,6 +219,8 @@ event Stop
 		{ID: "shot-worktree", Name: "quiet-otter", Agent: "claude", Dir: plans, Created: now, Claude: "44444444-4444-4444-4444-444444444444", Started: true,
 			CodeRepo: cli, RepoRoot: cli, Worktree: wt, Branch: "quiet-otter", BaseBranch: "main", Group: "cli"},
 		{ID: "shot-notes", Name: "notes", Agent: "pwsh", Dir: notes, Created: now, Started: true},
+		{ID: "shot-billing", Name: "billing", Agent: "claude", Dir: billing, Created: now, Claude: "55555555-5555-5555-5555-555555555555", Started: true,
+			Transcript: billingConv},
 	}
 	data, _ := json.Marshal(list)
 	if err := os.WriteFile(filepath.Join(home, "sessions.json"), data, 0o600); err != nil {
@@ -239,6 +250,20 @@ event Stop
 		prompt + "\x1b[93mexit\x1b[0m",
 	}}
 	if err := writeScreenFile(filepath.Join(home, "sessions", "shot-notes", screenFile), notesScreen); err != nil {
+		t.Fatal(err)
+	}
+	// billing's last screen, so v switches between it and the conversation,
+	// and the transcript's age, which the conversation's title shows.
+	billingScreen := savedScreen{width: 102, height: 32, saved: now.Add(-2 * time.Hour), lines: []string{
+		"\x1b[1m> commit it\x1b[0m",
+		"",
+		"\x1b[32m●\x1b[0m Bash(git commit -am \"Round invoice totals once\")",
+		"\x1b[32m●\x1b[0m Committed on main: \"Round invoice totals once\".",
+	}}
+	if err := writeScreenFile(filepath.Join(home, "sessions", "shot-billing", screenFile), billingScreen); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(billingConv, now.Add(-2*time.Hour), now.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -337,7 +362,19 @@ editor = 'code "{dir}"'
 	h.waitFor("last output · saved 2h ago", 5*time.Second)
 	h.waitFor("planning-review.md", 3*time.Second)
 	shot("restored")
-	up(6)
+
+	// v on billing, below notes: its conversation, rendered from the
+	// transcript's Markdown.
+	down(1)
+	h.waitFor("v conversation", 5*time.Second)
+	h.send("v")
+	h.waitFor("conversation · v last output", 5*time.Second)
+	h.waitFor("└──", 5*time.Second)
+	h.waitFor("> commit it", 3*time.Second)
+	shot("conversation")
+	h.send("v")
+	h.waitFor("last output · saved", 3*time.Second)
+	up(7)
 	h.waitGone("last output", 3*time.Second)
 
 	// n on quiet-otter: the new-session dialog, for the plans notes folder
@@ -413,7 +450,8 @@ editor = 'code "{dir}"'
 	h.send(" ")
 	h.waitFor("▸ cli", 3*time.Second)
 	// 2 app, 3-5 api, 6-8 docs, 9-11 docs (fork), 12-14 web, 16 cli,
-	// 18 (no group), 19-21 notes (0-based lines; SGR rows are 1-based)
+	// 18 (no group), 19-21 notes, 22-24 billing (0-based lines; SGR rows
+	// are 1-based)
 	h.send("\x1b[<0;6;20M")  // press on notes
 	h.send("\x1b[<32;6;15M") // over web
 	h.send("\x1b[<32;6;9M")  // docs's last line: below it
@@ -521,6 +559,50 @@ func steady(scr termshot.Screen) termshot.Screen {
 		}
 	}
 	return scr
+}
+
+// billingTranscript is billing's conversation: a two-line prompt, a reply
+// with tool calls, a heading, inline code, a list, a table and a code
+// block, then a short prompt and its reply.
+func billingTranscript() []map[string]any {
+	fence := "```"
+	user := func(text string) map[string]any {
+		return map[string]any{"type": "user", "message": map[string]any{"content": text}}
+	}
+	assistant := func(blocks ...map[string]any) map[string]any {
+		return map[string]any{"type": "assistant", "isSidechain": false, "message": map[string]any{
+			"model": "claude-opus-5-5", "content": blocks}}
+	}
+	text := func(s string) map[string]any { return map[string]any{"type": "text", "text": s} }
+	tool := func(name, key, input string) map[string]any {
+		return map[string]any{"type": "tool_use", "name": name, "input": map[string]any{key: input}}
+	}
+	return []map[string]any{
+		user("fix the rounding in the invoice totals\nand add a test for invoices with zero-amount lines"),
+		assistant(text("I'll look at `Total()` in **invoice.go** first.")),
+		assistant(tool("Read", "file_path", "invoice.go")),
+		assistant(tool("Bash", "command", "go test ./...")),
+		assistant(text("## Fixed\n\nEach line was rounded before the sum, so `Total()` could be a cent off.\n\n" +
+			"- round once, after the sum\n- added a test for zero-amount lines\n\n" +
+			"| File | Change | Lines |\n|------|--------|------:|\n| invoice.go | round after the sum | 9 |\n| invoice_test.go | new tests | 41 |\n\n" +
+			"Run them with:\n\n" + fence + "\ngo test ./invoice/...\n" + fence)),
+		user("commit it"),
+		assistant(text(`Committed on main: "Round invoice totals once".`)),
+	}
+}
+
+// writeShotTranscript writes entries to path as a Claude transcript (JSONL).
+func writeShotTranscript(t *testing.T, path string, entries []map[string]any) {
+	t.Helper()
+	var b strings.Builder
+	for _, e := range entries {
+		line, _ := json.Marshal(e)
+		b.Write(line)
+		b.WriteByte('\n')
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // shotScript writes a hookapp script into dir, untracked and hidden from
