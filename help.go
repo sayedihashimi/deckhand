@@ -143,8 +143,8 @@ var helpGroups = []helpGroup{
 	// (padeditor.go). Last, so the groups before it still show on the
 	// first page of the help opened from the list.
 	{helpPad, []helpEntry{
-		{keys: "ctrl+enter", desc: "send the selection or all (alt+⏎)", match: []string{"ctrl+enter", "alt+enter", "ctrl+j"}, footer: "ctrl+enter send", short: "^⏎ send"},
-		{keys: "ctrl+z ctrl+y", desc: "undo / redo", match: []string{"ctrl+z", "ctrl+y", "ctrl+shift+z"}, footer: "ctrl+z undo", short: "-"},
+		{keys: "ctrl+⏎ alt+⏎", desc: "send selection, or all and clear", match: []string{"ctrl+enter", "alt+enter", "ctrl+j"}, footer: "ctrl+enter send", short: "^⏎ send"},
+		{keys: "ctrl+l z y", desc: "clear selection or all; undo, redo", match: []string{"ctrl+l", "ctrl+z", "ctrl+y", "ctrl+shift+z"}, footer: "ctrl+l clear · ctrl+z undo", short: "-"},
 		{keys: "ctrl+c x v a", desc: "copy, cut, paste (right-click), all", match: []string{"ctrl+c", "ctrl+insert", "ctrl+x", "shift+delete", "ctrl+v", "shift+insert", "ctrl+shift+v", "ctrl+a"}},
 		{keys: "arrows ctrl+⌫", desc: "move, delete; shift or drag selects", match: []string{
 			"left", "right", "up", "down", "home", "end", "pgup", "pgdown", "ctrl+left", "ctrl+right", "ctrl+home", "ctrl+end",

@@ -299,11 +299,13 @@ func TestPadSend(t *testing.T) {
 		}
 		in.waitFor(t, want)
 		_, p := m.padFocused()
-		if p.note != "sent 2 lines" || p.ed.Value() != "one\ntwo\n" || m.focus != focusPad {
+		if p.note != "sent 2 lines" || p.ed.Value() != "" || m.focus != focusPad {
 			t.Errorf("after sending: note %q, text %q, focus %v", p.note, p.ed.Value(), m.focus)
 		}
 
-		// The selection only, with alt+enter.
+		// The selection only, with alt+enter, once ctrl+z has brought back
+		// what was sent (padclear_test.go tests the clearing).
+		m.handleKey(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 		p.ed.selectRange(0, 3)
 		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt})
 		sel := "one\r"

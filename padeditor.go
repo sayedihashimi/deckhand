@@ -334,6 +334,22 @@ func (e *padEditor) deleteTo(i int, single bool) {
 	}
 }
 
+// clear deletes the selection, or all the text when nothing is selected, as
+// one undo step (ctrl+l, and ctrl+enter after sending the whole pad). False
+// when there's nothing to delete, and then it adds no undo step.
+func (e *padEditor) clear() bool {
+	if len(e.text) == 0 {
+		e.anchor = -1
+		return false
+	}
+	e.save()
+	if !e.deleteSelection() {
+		e.text, e.cur = []rune{}, 0
+	}
+	e.changed()
+	return true
+}
+
 // cut removes the selection and returns it.
 func (e *padEditor) cut() string {
 	s := e.selectedText()
