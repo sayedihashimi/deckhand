@@ -5,7 +5,8 @@ import (
 	"unicode"
 )
 
-// Terminal pastes (tea.PasteMsg).
+// Terminal pastes (tea.PasteMsg), for the scratch pad and the agent's
+// terminal pane.
 //
 // deckhand turns on win32-input-mode in Windows Terminal and WezTerm, and
 // in that mode Bubble Tea's reader turns the CR and the LF of a line break
@@ -46,4 +47,24 @@ func pasteSameLines(a, b string) bool {
 		}, s)
 	}
 	return norm(a) == norm(b)
+}
+
+// terminalPasteText is the text a terminal paste sends to the agent. When
+// the paste is the clipboard with its line breaks doubled, it's the
+// clipboard's text with one CR for each line end (CRLF, CR or LF), as a
+// terminal's paste sends it and as the pad's send does, and without other
+// control characters. Any other paste goes as it came, including one that
+// is the clipboard already (Windows Terminal's, which sends CR alone).
+//
+// CR, not LF: through ConPTY a program in VT input mode (Claude) gets either
+// as it was sent, but one reading key events (pwsh's PSReadLine) gets CR as
+// Enter and LF as ctrl+enter, which inserts a line above, so a pasted
+// script would run out of order.
+func terminalPasteText(text string) string {
+	if clip, ok := clipboardPasteText(text); ok {
+		if fixed := cleanPadText(clip); fixed != text {
+			return strings.ReplaceAll(fixed, "\n", "\r")
+		}
+	}
+	return text
 }

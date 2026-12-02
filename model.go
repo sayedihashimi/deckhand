@@ -364,7 +364,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case focusTerminal:
 			if s := m.current(); s != nil {
 				s.ScrollToBottom()
-				s.Paste(msg.Content)
+				s.Paste(terminalPasteText(msg.Content))
 			}
 		case focusPad:
 			m.padPaste(msg.Content)
