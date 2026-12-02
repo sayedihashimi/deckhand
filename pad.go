@@ -591,23 +591,11 @@ func (m *model) padKey(k tea.KeyPressMsg) tea.Cmd {
 // focused pad.
 func (m *model) padPaste(text string) {
 	if _, p := m.padFocused(); p != nil {
-		p.paste(padPasteText(text))
-	}
-}
-
-// padPasteText is the text a terminal paste puts in the pad. In
-// win32-input-mode Bubble Tea's reader turns the CR and the LF of a line
-// break into a line break each, so a paste with CRLF line ends (WezTerm's,
-// on Windows) would have a blank line after every line, and a real blank
-// line can't be told from one of those. A terminal pastes the clipboard,
-// so when the clipboard has the same text but for that, its text is used.
-func padPasteText(text string) string {
-	if strings.ContainsAny(text, "\r\n") {
-		if clip, err := padClipboardRead(); err == nil && clip != "" && padSameLines(clip, text) {
-			return clip
+		if clip, ok := clipboardPasteText(text); ok {
+			text = clip
 		}
+		p.paste(text)
 	}
-	return text
 }
 
 // padPasteClipboard pastes the clipboard into the pad (ctrl+v, shift+insert
