@@ -42,25 +42,6 @@ func padClipboardProblem(err error) string {
 	return "Couldn't read the clipboard: " + err.Error()
 }
 
-// padSameLines reports whether two texts are the same but for their line
-// breaks being counted the way Bubble Tea's reader counts them in
-// win32-input-mode: each CR and each LF a line break of its own. Control
-// characters other than tabs don't count.
-func padSameLines(a, b string) bool {
-	norm := func(s string) string {
-		return strings.Map(func(r rune) rune {
-			switch {
-			case r == '\r':
-				return '\n'
-			case r == '\n' || r == '\t' || !unicode.IsControl(r):
-				return r
-			}
-			return -1
-		}, s)
-	}
-	return norm(a) == norm(b)
-}
-
 // padEditor is the scratch pad's text editor (pad.go): a multi-line editor
 // with word wrap, a selection, undo and redo, and mouse positions.
 //
@@ -332,6 +313,22 @@ func (e *padEditor) deleteTo(i int, single bool) {
 	if single {
 		e.group, e.groupEnd = groupDelete, e.cur
 	}
+}
+
+// clear deletes the selection, or all the text when nothing is selected, as
+// one undo step (ctrl+l, and ctrl+enter after sending the whole pad). False
+// when there's nothing to delete, and then it adds no undo step.
+func (e *padEditor) clear() bool {
+	if len(e.text) == 0 {
+		e.anchor = -1
+		return false
+	}
+	e.save()
+	if !e.deleteSelection() {
+		e.text, e.cur = []rune{}, 0
+	}
+	e.changed()
+	return true
 }
 
 // cut removes the selection and returns it.

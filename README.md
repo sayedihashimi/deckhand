@@ -655,8 +655,9 @@ Each session has a scratch pad: a small text editor for notes about that session
 
 | Key (in the pad) | Action |
 |---|---|
-| ctrl+enter (or alt+enter) | Send the selection, or the whole pad if nothing is selected, then press Enter. Focus stays in the pad, and the text stays there too |
-| ctrl+z / ctrl+y | Undo and redo. Typing is undone a word at a time |
+| ctrl+enter (or alt+enter) | Send the selection, or the whole pad if nothing is selected, then press Enter. Focus stays in the pad. Sending the whole pad clears it for the next prompt, and `ctrl+z` brings the text back; a selection stays where it is |
+| ctrl+l | Clear the selection, or the whole pad if nothing is selected. `ctrl+z` brings it back. In the terminal, `ctrl+l` goes to the agent as usual |
+| ctrl+z / ctrl+y | Undo and redo. Typing is undone a word at a time; a clear is one step |
 | ctrl+c, ctrl+x, ctrl+v | Copy and cut the selection, paste. `shift+insert`, `ctrl+shift+v` and a right-click paste too. `ctrl+a` selects everything |
 | arrows, home/end, PgUp/PgDn | Move. With ctrl: by word, or to the start or end of the pad. With shift: select |
 | ctrl+backspace, ctrl+delete | Delete a word |
@@ -666,6 +667,7 @@ Each session has a scratch pad: a small text editor for notes about that session
 | F5 | Back to the list |
 
 - **Sending** pastes the text into the session and presses Enter. When the program has turned on bracketed paste (Claude has), the text goes in as one paste, so a prompt of several lines arrives as one message; otherwise it's typed as it is, and each line ends with Enter. It sends mid-turn too: Claude queues it, as it does what you type. An exited session isn't sent anything: the footer says `session has exited · ⏎ resume first`.
+- **Clearing:** once the whole pad is sent, or `ctrl+l` empties it, the pad says `Sent to the agent · ctrl+z restores the text` or `Cleared · ctrl+z restores the text` until you type, paste or undo. The empty pad is saved like any other edit, so its file goes and ✎ leaves the session's row, and `ctrl+z` saves the text again. Undo isn't kept after a restart, so the text can't be brought back then.
 - **Pasting** works however your terminal pastes: its own paste (Windows Terminal's `ctrl+v`, WezTerm's `ctrl+shift+v`), `ctrl+v` or `shift+insert` when the terminal passes them on, or a right-click. A paste goes in at the cursor, in place of the selection, and `ctrl+z` undoes it in one step. Windows line ends (CRLF) become single line breaks. When the clipboard has no text, the footer says so.
 - **ctrl+enter** needs a terminal that reports it: Windows Terminal and WezTerm do (see [Inside a session](#inside-a-session)). Elsewhere, use alt+enter.
 - **Your editor:** `ctrl+o` saves the pad and opens its file with the editor `o` uses (`[open] editor`, else VS Code, else Notepad), with the file's path in place of `{dir}`. When the file changes, deckhand reloads the pad; `ctrl+z` brings back what the pad had before.
