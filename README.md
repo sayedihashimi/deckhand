@@ -2,7 +2,7 @@
 
 A terminal UI for running several AI agent CLIs side by side on Windows. The left pane lists your sessions, each with a live status, what it's doing, its branch and what it has cost; the right pane is the selected session's real terminal. Each session can work in its own git worktree, and from the list you can review its diff, open a pull request, merge it and clean up the worktree.
 
-![deckhand with five sessions in two groups. api needs you: its Claude session asks to run npm test, shown on the right. docs has finished, web is working, quiet-otter is a worktree session with pull request #12 passing its checks, and notes is an exited shell.](docs/img/main.png)
+![deckhand with six sessions, four of them in two groups. api needs you: its Claude session asks to run npm test, shown on the right. docs has finished, web is working, quiet-otter is a worktree session with pull request #12 passing its checks, notes is an exited shell and billing an exited Claude session.](docs/img/main.png)
 
 It runs your normal Windows `claude.exe` (and `codex`, `gemini`, `pwsh`, `cmd`) in a ConPTY pseudo console, so your own Claude settings, login and proxy configuration apply unchanged. No tmux or WSL is needed.
 
@@ -12,7 +12,7 @@ It runs your normal Windows `claude.exe` (and `codex`, `gemini`, `pwsh`, `cmd`) 
 
 - Claude Code, Codex, Gemini CLI, PowerShell, cmd and your own scripts or profile functions, each in a real terminal ([Custom agents](#custom-agents-your-own-scripts-and-profile-functions)).
 - A new session with a folder box that completes as you type (`n`), or another one in the same folder with shift+enter ([New session dialog](#new-session-dialog)).
-- Claude sessions resume after a restart, and every session's last output is kept ([Resuming](#resuming), [Output after a restart](#output-after-a-restart)).
+- Claude sessions resume after a restart, and every session's last output is kept. `v` shows an exited Claude session's conversation, rendered like Claude shows it ([Resuming](#resuming), [Output after a restart](#output-after-a-restart)).
 - Open more windows while one is running, like Notepad: the first keeps the saved list, the others are temporary (`deckhand --temp`) ([More than one window](#more-than-one-window)).
 - Fork a Claude conversation to try another approach (`f`) ([Forking](#forking)).
 - A scratch pad for each session, below its terminal: notes and prompts you draft while the agent works, saved to disk, sent into the session with ctrl+enter (`e`, `F6`) ([Scratch pad](#scratch-pad)).
@@ -690,6 +690,8 @@ Each session's output (its scrollback and screen, with colours, at most 5000 lin
 After deckhand restarts, an exited session shows that output instead of "Not running", dimmed so it's clear it isn't live. The header says `last output · saved 2h ago · ⏎ resume · ⇧⏎ new`. The wheel and shift+PgUp/PgDn scroll it like a live session's scrollback. Lines saved at another width are cut or padded, not re-wrapped. Pressing enter resumes or restarts the session as before, and the live terminal replaces the saved output.
 
 For a Claude session, deckhand can also show the conversation from Claude's transcript. It shows by itself when there's no saved output (sessions from before this feature, for example), and `v` in the list switches between the two (`last output · v conversation`). The choice isn't saved; each restart starts on the last output.
+
+![The exited billing Claude session after v: its conversation from the transcript, with the header saying conversation · v last output · ⏎ resume · ⇧⏎ new. A two-line prompt, then the reply: two tool-call lines (Read: invoice.go, Bash: go test ./...), a bold Fixed heading, a paragraph with inline code, a bulleted list, a three-column table drawn with box characters and a code block, then a second prompt and its reply.](docs/img/conversation.png)
 
 - **Prompts** are in the accent colour after `>`, with their line breaks. A prompt longer than 10 lines is cut, with `… N more lines`.
 - **Replies** are rendered from their Markdown, the way Claude shows them: paragraphs, bold headings, bulleted (`•`) and numbered lists with wrapped lines under the text, quotes with a `│` bar, **bold**, *italic*, `inline code` and link text in colour, and code blocks indented and in colour, with long lines cut with `…`. Tables are drawn with box characters and aligned columns. A table a little too wide for the pane has its widest columns narrowed and their cells wrapped; one far too wide shows each row as a list of `Header: value` lines.
