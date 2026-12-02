@@ -27,6 +27,17 @@ func waitFile(t *testing.T, path, want string, timeout time.Duration) {
 	t.Fatalf("%s: got %q, want %q", filepath.Base(path), got, want)
 }
 
+// waitNoFile waits until a file is gone.
+func waitNoFile(t *testing.T, path string, timeout time.Duration) {
+	t.Helper()
+	for end := time.Now().Add(timeout); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			return
+		}
+	}
+	t.Fatalf("%s is still there", filepath.Base(path))
+}
+
 // e2ePadOpen reads the one saved session's pad_open from sessions.json.
 func e2ePadOpen(t *testing.T, home string) (open, ok bool) {
 	t.Helper()
@@ -87,6 +98,12 @@ func TestE2EPad(t *testing.T) {
 	h.wtKey(vkReturn, '\r', leftAlt) // alt+enter sends it
 	waitFile(t, input, "\x1b[200~ask about retries\x1b[201~\r", 10*time.Second)
 	h.waitFor("sent 1 line", 5*time.Second)
+	// Sending the whole pad clears it, and ctrl+z brings the text back.
+	h.waitFor(padSentPlaceholder, 5*time.Second)
+	h.waitGone("ask about retries", 5*time.Second)
+	h.wtKey('Z', 0x1a, wtCtrl)
+	h.waitFor("ask about retries", 5*time.Second)
+	h.waitGone(padSentPlaceholder, 5*time.Second)
 
 	// F6 in the pad closes it: the pane goes, the terminal gets its rows
 	// back (sessions.json has it closed) and the notes are saved. F6 brings
@@ -112,6 +129,13 @@ func TestE2EPad(t *testing.T) {
 	h.wtKey(vkReturn, '\n', wtCtrl)
 	waitFile(t, input, "\x1b[200~ask about retries\x1b[201~\r\x1b[200~ask about retries\rthen run the tests\x1b[201~\r", 10*time.Second)
 	h.waitFor("sent 2 lines", 5*time.Second)
+	// Both lines went, and the pad is cleared: its file goes once it's
+	// saved. ctrl+z brings them back.
+	h.waitFor(padSentPlaceholder, 5*time.Second)
+	waitNoFile(t, notes, 5*time.Second)
+	h.wtKey('Z', 0x1a, wtCtrl)
+	h.waitFor("then run the tests", 5*time.Second)
+	h.waitGone(padSentPlaceholder, 5*time.Second)
 
 	// The list marks it; the notes are saved when focus leaves the pad.
 	h.wtKey(vkF5, 0, 0)
@@ -144,6 +168,43 @@ func TestE2EPad(t *testing.T) {
 	if strings.Contains(h.screen(), "✎") {
 		t.Errorf("✎ after the session was removed:\n%s", h.screen())
 	}
+	h.wtType("q")
+	h.waitExit(10 * time.Second)
+}
+
+// TestE2EPadClear clears the pad with ctrl+l, which shows a placeholder
+// until ctrl+z brings the text back. The session is an exited shell: the
+// pad works without it.
+func TestE2EPadClear(t *testing.T) {
+	exe := buildDeckhand(t)
+	home := t.TempDir()
+	const id = "pad-0004"
+	saved := fmt.Sprintf(`[{"id":%q,"name":"docs","agent":"pwsh","dir":%q,"created":"2026-01-01T00:00:00Z"}]`, id, t.TempDir())
+	if err := os.WriteFile(filepath.Join(home, "sessions.json"), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("SystemRoot") + `\System32`
+	h := startHarness(t, exe, wtEnv(home, path), t.TempDir())
+
+	h.waitFor("docs", 10*time.Second)
+	h.wtType("e")
+	h.waitFor("ctrl+l clear", 5*time.Second) // the pad's footer
+	h.wtType("draft to clear")
+	h.waitFor("draft to clear", 5*time.Second)
+	notes := filepath.Join(home, "notes", id+".md")
+	waitFile(t, notes, "draft to clear", 5*time.Second)
+
+	h.wtKey('L', 0x0c, wtCtrl)
+	h.waitFor(padClearedPlaceholder, 5*time.Second)
+	h.waitGone("draft to clear", 5*time.Second)
+	waitNoFile(t, notes, 5*time.Second)
+	t.Logf("after ctrl+l:\n%s", h.screen())
+
+	h.wtKey('Z', 0x1a, wtCtrl)
+	h.waitFor("draft to clear", 5*time.Second)
+	h.waitGone(padClearedPlaceholder, 5*time.Second)
+	h.wtKey(0x74, 0, 0) // F5 saves it
+	waitFile(t, notes, "draft to clear", 5*time.Second)
 	h.wtType("q")
 	h.waitExit(10 * time.Second)
 }

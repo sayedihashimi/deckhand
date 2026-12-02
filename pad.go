@@ -35,6 +35,9 @@ import (
 //     notes\archive\<id> <name>.md unless you ask to delete them.
 //   - ctrl+o opens the file in the configured editor; deckhand reloads the
 //     pad when the file changes.
+//   - Sending the whole pad clears it, and ctrl+l clears the selection or
+//     the whole pad. Each is one undo step, and until the next change the
+//     empty pad says ctrl+z brings the text back.
 
 // padSettings come from [pad] in the config file.
 type padSettings struct {
@@ -233,6 +236,13 @@ type scratchPad struct {
 	note    string // a short message in the footer ("sent 3 lines")
 	noteAt  time.Time
 	noteErr bool
+
+	// cleared is the placeholder an empty pad shows after a send or ctrl+l
+	// cleared it, while the editor is still at clearedAt, its version
+	// then: any edit or undo ends it. It isn't saved, so it's gone after a
+	// restart, when ctrl+z has nothing to restore.
+	cleared   string
+	clearedAt int
 }
 
 // padState is the model's pads, by session ID, and the pad's mouse and esc
@@ -571,6 +581,9 @@ func (m *model) padKey(k tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+o":
 		m.padOpenEditor(s, p)
 		return nil
+	case "ctrl+l":
+		p.clear(padClearedPlaceholder)
+		return nil
 	case "ctrl+v", "shift+insert", "ctrl+shift+v":
 		// Windows Terminal pastes these itself, and WezTerm ctrl+shift+v,
 		// as a bracketed paste (padPaste). A terminal that passes them on
@@ -669,7 +682,9 @@ func (s *Session) SendInput(text string) bool {
 }
 
 // padSend sends the selection, or the whole pad, to the session. Mid-turn
-// it sends anyway: Claude queues it, as it does typing.
+// it sends anyway: Claude queues it, as it does typing. Once the whole pad
+// is sent, it's cleared for the next prompt, as one undo step; a selection
+// stays where it is.
 func (m *model) padSend(s *Session, p *scratchPad) {
 	if !s.Running() {
 		p.setNote("session has exited · ⏎ resume first", true)
@@ -690,7 +705,36 @@ func (m *model) padSend(s *Session, p *scratchPad) {
 	} else {
 		p.setNote(fmt.Sprintf("sent %d lines", n), false)
 	}
+	if !p.ed.hasSelection() {
+		p.clear(padSentPlaceholder)
+	}
 	p.ed.endGroup()
+}
+
+// The placeholders an empty pad shows after it was cleared (placeholder).
+const (
+	padSentPlaceholder    = "Sent to the agent · ctrl+z restores the text"
+	padClearedPlaceholder = "Cleared · ctrl+z restores the text"
+)
+
+// clear deletes the selection, or the whole pad when nothing is selected,
+// as one undo step, and saves it like any other edit. When that empties
+// the pad, it shows placeholder until the next change.
+func (p *scratchPad) clear(placeholder string) {
+	if !p.ed.clear() {
+		return
+	}
+	p.editedAt = time.Now()
+	p.cleared, p.clearedAt = placeholder, p.ed.version
+}
+
+// placeholder is what the empty pad shows after a clear, while nothing
+// has changed since; otherwise "".
+func (p *scratchPad) placeholder() string {
+	if len(p.ed.text) > 0 || p.ed.version != p.clearedAt {
+		return ""
+	}
+	return p.cleared
 }
 
 // The external editor ----------------------------------------------------
@@ -840,7 +884,11 @@ func (m *model) overlayPad(main []string, w int, cur *tea.Cursor) ([]string, *te
 	cx, cy := ed.cursorPos()
 	body := ed.view()
 	if len(ed.text) == 0 {
-		body[0] = fit(stMuted.Render("Notes for this session. "+padEmptyHint(focused)), w-1)
+		hint := "Notes for this session. " + padEmptyHint(focused)
+		if ph := p.placeholder(); ph != "" && focused {
+			hint = ph // ctrl+z can bring the text back
+		}
+		body[0] = fit(stMuted.Render(hint), w-1)
 	}
 	for i, l := range body {
 		main[top+1+i] = " " + l + "\x1b[0m"
