@@ -156,3 +156,75 @@ func TestE2ERestoreClaudeConversation(t *testing.T) {
 	h.send("q")
 	h.waitExit(10 * time.Second)
 }
+
+// TestE2EConversationMarkdown has the fake claude.exe write a reply with a
+// list, a table and a tool call, then restarts deckhand: v shows the reply
+// rendered, with the list markers, the table drawn with box characters and
+// a line for the tool call.
+func TestE2EConversationMarkdown(t *testing.T) {
+	exe := buildDeckhand(t)
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		t.Skip("pwsh not found")
+	}
+	bin := t.TempDir()
+	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "claude.exe"), "./testdata/hookapp").CombinedOutput(); err != nil {
+		t.Fatalf("build hookapp: %v\n%s", err, out)
+	}
+	path := bin + ";" + filepath.Dir(pwsh) + ";" + os.Getenv("SystemRoot") + `\System32`
+	home := t.TempDir()
+	repo := filepath.Join(t.TempDir(), "repo-md")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := `event SessionStart
+reply 50000 I'll check the **redirect** first.
+tool Bash go test ./...
+reply 52000 ## Summary\n\nTwo changes:\n\n- moved the session check\n- added a test\n\n| File | Change |\n|------|--------|\n| auth.go | moved the check |\n| auth_test.go | new test |
+event Stop
+say scene ready
+`
+	if err := os.WriteFile(filepath.Join(repo, "hookapp.txt"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := startHarness(t, exe, envWith(home, path), t.TempDir())
+	h.waitFor("No sessions yet", 10*time.Second)
+	h.send("n")
+	h.waitFor("Start in", 5*time.Second)
+	h.send(repo)
+	h.send("\r")
+	h.waitFor("scene ready", 20*time.Second)
+	time.Sleep(300 * time.Millisecond)
+	h.send("\x11q")
+	h.waitFor("Quit and end 1 running", 5*time.Second)
+	h.send("y")
+	h.waitExit(10 * time.Second)
+
+	h = startHarness(t, exe, envWith(home, path), t.TempDir())
+	h.waitFor("v conversation", 10*time.Second)
+	h.send("v")
+	h.waitFor("conversation · v last output", 5*time.Second)
+	for _, want := range []string{
+		"> fix it",
+		"I'll check the redirect first.",
+		"● Bash: go test ./...",
+		"Summary",
+		"• moved the session check",
+		"• added a test",
+		"┌──────────────┬─────────────────┐",
+		"│ File         │ Change          │",
+		"│ auth.go      │ moved the check │",
+		"└──────────────┴─────────────────┘",
+	} {
+		h.waitFor(want, 5*time.Second)
+	}
+	screen := h.screen()
+	for _, gone := range []string{"|---", "**", "## "} {
+		if strings.Contains(screen, gone) {
+			t.Errorf("raw Markdown %q on screen:\n%s", gone, screen)
+		}
+	}
+	t.Logf("conversation:\n%s", screen)
+	h.send("q")
+	h.waitExit(10 * time.Second)
+}

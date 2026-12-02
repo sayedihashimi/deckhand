@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -239,40 +240,146 @@ const testTranscript = `{"type":"user","message":{"content":"fix the login redir
 `
 
 func TestParseConversation(t *testing.T) {
-	conv := parseConversation([]byte("cut off line\"}\n" + testTranscript))
+	conv, cut := parseConversation([]byte("cut off line\"}\n" + testTranscript))
 	var got []string
 	for _, e := range conv {
-		p := "A: "
 		if e.user {
-			p = "U: "
+			got = append(got, "U: "+e.prompt)
+			continue
 		}
-		got = append(got, p+strings.Join(e.lines, " / "))
+		var parts []string
+		for _, p := range e.parts {
+			if p.tool != "" {
+				parts = append(parts, "["+p.tool+"]")
+				continue
+			}
+			parts = append(parts, p.text)
+		}
+		got = append(got, "A: "+strings.Join(parts, " / "))
 	}
 	want := []string{
 		"U: fix the login redirect loop",
-		"A: I'll look at login.ts. / The redirect loop comes from the session check running before the cookie is set. I moved it after the token refresh.",
+		"A: I'll look at **login.ts**. / [Read] / [Edit] / The redirect loop comes from the session check running before the cookie is set. I moved it after the token refresh.",
 		"U: run the tests",
 		"A: All 112 tests pass.",
 	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("conversation:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if strings.Join(got, "\n") != strings.Join(want, "\n") || cut {
+		t.Errorf("conversation (cut %v):\n%s\nwant:\n%s", cut, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
-	// Only the last entries are kept.
+	// Only the last entries are kept, and that's reported.
 	var b strings.Builder
-	for i := 0; i < 30; i++ {
+	for i := 0; i < maxConvEntries+10; i++ {
 		fmt.Fprintf(&b, `{"type":"user","message":{"content":"prompt %d"}}`+"\n", i)
 	}
-	conv = parseConversation([]byte(b.String()))
-	if len(conv) != maxConvEntries || conv[len(conv)-1].lines[0] != "prompt 29" {
-		t.Errorf("kept %d entries, last %q", len(conv), conv[len(conv)-1].lines)
+	conv, cut = parseConversation([]byte(b.String()))
+	if len(conv) != maxConvEntries || conv[len(conv)-1].prompt != fmt.Sprintf("prompt %d", maxConvEntries+9) || !cut {
+		t.Errorf("kept %d entries (cut %v), last %q", len(conv), cut, conv[len(conv)-1].prompt)
+	}
+}
+
+func TestPromptText(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{`"one line"`, "one line"},
+		{`"first\r\nsecond  \n\n  indented\n\n"`, "first\nsecond\n\n  indented"},
+		{`[{"type":"text","text":"a"},{"type":"image"},{"type":"text","text":"b"}]`, "a\nb"},
+		{`"\n<system-reminder>x</system-reminder>"`, ""},
+		{`[{"type":"tool_result","content":"x"}]`, ""},
+	} {
+		if got := promptText(json.RawMessage(c.in)); got != c.want {
+			t.Errorf("promptText(%s) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// renderedConv renders a transcript's conversation w cells wide, without
+// styles.
+func renderedConv(t *testing.T, transcript string, w int) []string {
+	t.Helper()
+	conv, cut := parseConversation([]byte(transcript))
+	return stripped(renderConversation(conv, cut, w))
+}
+
+func TestConversationToolCalls(t *testing.T) {
+	text := strings.Join(renderedConv(t, testTranscript, 60), "\n")
+	want := "" +
+		"  > fix the login redirect loop\n" +
+		"\n" +
+		"  I'll look at login.ts.\n" +
+		"\n" +
+		"  ● Read\n" +
+		"  ● Edit\n" +
+		"\n" +
+		"  The redirect loop comes from the session check running\n" +
+		"  before the cookie is set. I moved it after the token\n" +
+		"  refresh.\n" +
+		"\n" +
+		"  > run the tests\n" +
+		"\n" +
+		"  All 112 tests pass."
+	if text != want {
+		t.Errorf("got:\n%s\nwant:\n%s", text, want)
+	}
+
+	// The summary is the tool's most telling input, cut to the width.
+	tr := `{"type":"user","message":{"content":"go"}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"go test ./...","description":"Run the tests"}},{"type":"tool_use","name":"Edit","input":{"file_path":"pad.go","old_string":"a"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Done."},{"type":"tool_use","name":"Bash","input":{"command":"git commit -m 'a long commit message that does not fit'"}}]}}
+`
+	got := renderedConv(t, tr, 40)
+	want2 := []string{"  > go", "", "  ● Bash: go test ./...", "  ● Edit: pad.go", "", "  Done.", "", "  ● Bash: git commit -m 'a long commi…"}
+	if strings.Join(got, "\n") != strings.Join(want2, "\n") {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want2, "\n"))
+	}
+}
+
+func TestConversationPrompts(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 14; i++ {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	tr := fmt.Sprintf(`{"type":"user","message":{"content":%q}}`+"\n", "fix these:\n- the redirect\n- the cookie")
+	tr += fmt.Sprintf(`{"type":"user","message":{"content":%q}}`+"\n", strings.Join(lines, "\n"))
+	got := renderedConv(t, tr, 40)
+	want := []string{
+		"  > fix these:", "    - the redirect", "    - the cookie", "",
+		"  > line 1", "    line 2", "    line 3", "    line 4", "    line 5", "    line 6", "    line 7", "    line 8", "    line 9",
+		"    … 5 more lines",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// The prompt is in the accent colour, not faint.
+	conv, _ := parseConversation([]byte(tr))
+	if l := renderConversation(conv, false, 40)[0]; !strings.Contains(l, "38;2;122;162;247") || strings.Contains(l, faintSeq) {
+		t.Errorf("prompt style: %q", l)
+	}
+}
+
+func TestConversationLongReply(t *testing.T) {
+	var b strings.Builder
+	for i := 1; i <= maxReplyRows+50; i++ {
+		fmt.Fprintf(&b, "row %d\n", i)
+	}
+	tr := fmt.Sprintf(`{"type":"assistant","message":{"content":[{"type":"text","text":%q}]}}`+"\n", b.String())
+	got := renderedConv(t, tr, 40)
+	if len(got) != maxReplyRows+1 || got[0] != "  row 1" || got[replyHeadRows-1] != fmt.Sprintf("  row %d", replyHeadRows) ||
+		got[replyHeadRows] != "  … 50 more lines" || got[len(got)-1] != fmt.Sprintf("  row %d", maxReplyRows+50) {
+		t.Errorf("%d lines; around the cut %q; last %q", len(got), got[replyHeadRows-1:replyHeadRows+2], got[len(got)-1])
+	}
+	// Left-out entries are marked at the top.
+	conv, _ := parseConversation([]byte(testTranscript))
+	if top := stripped(renderConversation(conv, true, 40)); top[0] != "  … earlier messages not shown" || top[1] != "" {
+		t.Errorf("cut mark: %q", top[:2])
 	}
 }
 
 func TestConversationView(t *testing.T) {
 	now := time.Now()
-	conv := parseConversation([]byte(testTranscript))
-	lines := conversationView(conv, now.Add(-2*time.Hour), 60, 20, now)
+	conv, _ := parseConversation([]byte(testTranscript))
+	body := renderConversation(conv, false, 60)
+	lines := conversationView(body, now.Add(-2*time.Hour), 60, 20, 0, now)
 	if len(lines) != 20 {
 		t.Fatalf("%d lines", len(lines))
 	}
@@ -280,31 +387,51 @@ func TestConversationView(t *testing.T) {
 	if !strings.Contains(text[1], "last conversation (from the transcript, 2h ago)") {
 		t.Errorf("title: %q", text[1])
 	}
-	joined := strings.Join(text, "\n")
-	for _, want := range []string{"> fix the login redirect loop", "> run the tests", "All 112 tests pass."} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("missing %q:\n%s", want, joined)
-		}
+	// It fits: from the top, the body under the title.
+	if strings.TrimSpace(text[3]) != "> fix the login redirect loop" {
+		t.Errorf("first entry: %q", text[3])
 	}
 	for i, l := range lines {
 		if w := ansi.StringWidth(l); w != 60 {
 			t.Errorf("line %d is %d cells: %q", i, w, text[i])
 		}
 	}
-	wrapped := false
-	for i := range text[:len(text)-1] {
-		if strings.TrimSpace(text[i]) == "The redirect loop comes from the session check running" &&
-			strings.HasPrefix(text[i+1], "  before the cookie") {
-			wrapped = true
+	// The reply is drawn in normal text, not faint.
+	for _, l := range lines {
+		if strings.Contains(ansi.Strip(l), "All 112 tests pass.") && strings.Contains(l, faintSeq) {
+			t.Errorf("reply is faint: %q", l)
 		}
 	}
-	if !wrapped {
-		t.Errorf("replies wrap to the width:\n%s", joined)
-	}
-	// Not enough room: the latest stay, at the bottom.
-	small := stripped(conversationView(conv, now, 40, 5, now))
-	if strings.TrimSpace(small[4]) != "All 112 tests pass." || !strings.Contains(small[3], "> run the tests") {
+	// Not enough room: the latest at the bottom, and off scrolls back.
+	small := stripped(conversationView(body, now, 40, 5, 0, now))
+	if strings.TrimSpace(small[4]) != "All 112 tests pass." || !strings.Contains(small[2], "> run the tests") {
 		t.Errorf("small:\n%s", strings.Join(small, "\n"))
+	}
+	back := stripped(conversationView(body, now, 40, 5, 2, now))
+	if !strings.Contains(back[4], "> run the tests") {
+		t.Errorf("2 back:\n%s", strings.Join(back, "\n"))
+	}
+	top := stripped(conversationView(body, now, 40, 5, 999, now))
+	if !strings.Contains(top[1], "last conversation") {
+		t.Errorf("clamped to the top:\n%s", strings.Join(top, "\n"))
+	}
+}
+
+func TestConvBodyCache(t *testing.T) {
+	conv, _ := parseConversation([]byte(testTranscript))
+	h := &history{conv: conv}
+	a := h.convBody(60)
+	if b := h.convBody(60); &a[0] != &b[0] {
+		t.Error("the same width should reuse the rendering")
+	}
+	if c := h.convBody(30); len(c) <= len(a) {
+		t.Errorf("a narrower width re-renders: %d lines, was %d", len(c), len(a))
+	}
+	if got, want := h.convScroll(30, 5), convHeadRows+len(h.convBody(30))-5; got != want {
+		t.Errorf("convScroll = %d, want %d", got, want)
+	}
+	if h.convScroll(30, 1000) != 0 {
+		t.Error("nothing to scroll when it fits")
 	}
 }
 
@@ -335,6 +462,11 @@ func TestChooseHistoryView(t *testing.T) {
 	}
 }
 
+func historyConv() []convEntry {
+	conv, _ := parseConversation([]byte(testTranscript))
+	return conv
+}
+
 // historyModel is a model with an exited Claude session that has a saved
 // screen and a conversation, and a pwsh session with a saved screen.
 func historyModel(t *testing.T) *model {
@@ -346,7 +478,7 @@ func historyModel(t *testing.T) *model {
 	api.Agent, api.Started = "claude", true
 	api.hist = &history{
 		screen: &savedScreen{saved: now.Add(-2 * time.Hour), lines: []string{"\x1b[1m> fix it\x1b[0m", "screen marker"}},
-		conv:   parseConversation([]byte(testTranscript)),
+		conv:   historyConv(),
 		convAt: now.Add(-2 * time.Hour),
 	}
 	m.sessions[1].hist = &history{screen: &savedScreen{saved: now, lines: []string{"PS> notes marker"}}}
@@ -448,11 +580,61 @@ func TestHistoryScroll(t *testing.T) {
 	if s.ScrollOffset() != 0 {
 		t.Error("back to the bottom")
 	}
-	// The conversation doesn't scroll.
+}
+
+func TestConversationScroll(t *testing.T) {
+	m := historyModel(t)
 	c := m.sessions[0]
 	c.wantConv = true
+	main := func() string {
+		lines, _ := m.renderMain(m.width-m.mainLeft(), m.height-1)
+		return ansi.Strip(strings.Join(lines, "\n"))
+	}
+	// It fits: nothing to scroll.
 	if c.Scroll(3) || c.ScrollOffset() != 0 {
-		t.Error("the conversation view shouldn't scroll")
+		t.Error("a conversation that fits shouldn't scroll")
+	}
+	// A long one scrolls, with the header saying how far back.
+	var b strings.Builder
+	for i := 1; i <= 60; i++ {
+		fmt.Fprintf(&b, `{"type":"user","message":{"content":"prompt %d"}}`+"\n", i)
+	}
+	c.hist.conv, _ = parseConversation([]byte(b.String()))
+	c.hist.convLines = nil // rendered for the old one
+	screen := main()
+	if !strings.Contains(screen, "> prompt 60") || strings.Contains(screen, "> prompt 40") {
+		t.Fatalf("the latest at the bottom:\n%s", screen)
+	}
+	if !c.Scroll(4) || c.ScrollOffset() != 4 {
+		t.Fatalf("offset %d", c.ScrollOffset())
+	}
+	screen = main()
+	if !strings.Contains(screen, "↑ 4 lines back · wheel down or shift+PgDn to return · conversation") ||
+		strings.Contains(screen, "> prompt 60") || !strings.Contains(screen, "> prompt 58") {
+		t.Fatalf("4 back:\n%s", screen)
+	}
+	m.handleKey(key("shift+pgup"))
+	_, rows := m.termSize()
+	if got := c.ScrollOffset(); got != 4+rows-2 {
+		t.Errorf("shift+PgUp: offset %d, want %d", got, 4+rows-2)
+	}
+	c.Scroll(10000)
+	most := c.ScrollOffset()
+	if most != convHeadRows+len(c.hist.convBody(m.width-m.mainLeft()))-(rows) {
+		t.Errorf("clamped to %d", most)
+	}
+	if screen = main(); !strings.Contains(screen, "last conversation (from the transcript") || !strings.Contains(screen, "> prompt 1 ") {
+		t.Errorf("at the top:\n%s", screen)
+	}
+	c.Scroll(-10000)
+	if c.ScrollOffset() != 0 || strings.Contains(main(), "lines back") {
+		t.Error("back to the bottom")
+	}
+	// v resets the offset.
+	c.Scroll(5)
+	c.ToggleHistory()
+	if c.ScrollOffset() != 0 {
+		t.Error("v should return to the bottom")
 	}
 }
 
