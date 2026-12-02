@@ -198,3 +198,23 @@ func TestPadLargePaste(t *testing.T) {
 		t.Errorf("two 5000-line pastes took %v", took)
 	}
 }
+
+// The footer keeps each key's label as the window narrows: it shortens
+// them, then drops hints from the end, never leaving a bare key.
+func TestPadFooterLabels(t *testing.T) {
+	m := padModel(t, "api")
+	m.openPad()
+	for _, c := range []struct {
+		w    int
+		want string
+	}{
+		{120, " ctrl+enter send · ctrl+l clear · ctrl+z undo · ctrl+o editor · esc terminal · F6 close · F5 list"},
+		{73, " ^⏎ send · ^l clear · esc terminal · F6 close · F5 list"},
+		{40, " ^⏎ send · ^l clear · esc terminal"},
+		{5, " ^⏎ send"},
+	} {
+		if got := ansi.Strip(m.padFooter(c.w)); got != c.want {
+			t.Errorf("width %d: %q, want %q", c.w, got, c.want)
+		}
+	}
+}

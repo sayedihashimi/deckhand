@@ -909,10 +909,20 @@ func padEmptyHint(focused bool) string {
 // padFooter is the footer while the pad has focus: its last message, then
 // its keys.
 func (m *model) padFooter(w int) string {
-	hints := stMuted.Render(footerHints(helpPad, false))
+	hints := footerHints(helpPad, false)
 	if ansi.StringWidth(hints) > w {
-		hints = stMuted.Render(footerHints(helpPad, true))
+		hints = footerHints(helpPad, true)
 	}
+	// Still too wide: drop hints from the end, so each one left keeps its
+	// label. A bare "esc · F6" doesn't say what the keys do.
+	for ansi.StringWidth(hints) > w {
+		i := strings.LastIndex(hints, " · ")
+		if i < 0 {
+			break
+		}
+		hints = hints[:i]
+	}
+	hints = stMuted.Render(hints)
 	if _, p := m.padFocused(); p != nil && p.note != "" && time.Since(p.noteAt) < 4*time.Second {
 		st := stPadOK
 		if p.noteErr {
