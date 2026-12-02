@@ -42,25 +42,6 @@ func padClipboardProblem(err error) string {
 	return "Couldn't read the clipboard: " + err.Error()
 }
 
-// padSameLines reports whether two texts are the same but for their line
-// breaks being counted the way Bubble Tea's reader counts them in
-// win32-input-mode: each CR and each LF a line break of its own. Control
-// characters other than tabs don't count.
-func padSameLines(a, b string) bool {
-	norm := func(s string) string {
-		return strings.Map(func(r rune) rune {
-			switch {
-			case r == '\r':
-				return '\n'
-			case r == '\n' || r == '\t' || !unicode.IsControl(r):
-				return r
-			}
-			return -1
-		}, s)
-	}
-	return norm(a) == norm(b)
-}
-
 // padEditor is the scratch pad's text editor (pad.go): a multi-line editor
 // with word wrap, a selection, undo and redo, and mouse positions.
 //
