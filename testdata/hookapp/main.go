@@ -10,6 +10,9 @@
 //	print <text>                   print without a newline (\e is ESC, \a is BEL)
 //	reply <tokens> <text>          add an assistant reply to the transcript
 //	                               (\n starts a new line)
+//	tool <Name> <input>            add an assistant tool call to the transcript;
+//	                               input becomes its command (file_path for
+//	                               Edit/Write/Read)
 //	title custom|ai <text>         add a custom-title (/rename) or ai-title
 //	                               line to the transcript
 //	event <Name> [Tool] [| input]  send a hook event; input becomes the
@@ -125,6 +128,9 @@ func runScript(script string) {
 			n, text, _ := strings.Cut(rest, " ")
 			tokens, _ := strconv.Atoi(n)
 			reply(tokens, strings.ReplaceAll(text, `\n`, "\n"))
+		case "tool":
+			name, input, _ := strings.Cut(rest, " ")
+			toolCall(name, input)
 		case "title":
 			kind, text, _ := strings.Cut(rest, " ")
 			title(kind, text)
@@ -164,6 +170,28 @@ func reply(tokens int, text string) {
 			"model":   "claude-opus-5-5",
 			"content": []map[string]any{{"type": "text", "text": text}},
 			"usage":   map[string]any{"input_tokens": 2, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": tokens - 1002},
+		},
+	}
+	line, _ := json.Marshal(entry)
+	f, err := os.OpenFile(transcript, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, _ = f.Write(append(line, '\n'))
+		_ = f.Close()
+	}
+}
+
+// toolCall adds an assistant tool_use entry to the transcript.
+func toolCall(name, input string) {
+	key := "command"
+	switch name {
+	case "Edit", "Write", "Read":
+		key = "file_path"
+	}
+	entry := map[string]any{
+		"type": "assistant", "isSidechain": false,
+		"message": map[string]any{
+			"model":   "claude-opus-5-5",
+			"content": []map[string]any{{"type": "tool_use", "name": name, "input": map[string]any{key: input}}},
 		},
 	}
 	line, _ := json.Marshal(entry)

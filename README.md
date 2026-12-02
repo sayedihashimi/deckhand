@@ -689,7 +689,13 @@ Each session's output (its scrollback and screen, with colours, at most 5000 lin
 
 After deckhand restarts, an exited session shows that output instead of "Not running", dimmed so it's clear it isn't live. The header says `last output · saved 2h ago · ⏎ resume · ⇧⏎ new`. The wheel and shift+PgUp/PgDn scroll it like a live session's scrollback. Lines saved at another width are cut or padded, not re-wrapped. Pressing enter resumes or restarts the session as before, and the live terminal replaces the saved output.
 
-For a Claude session, deckhand can also show the conversation from Claude's transcript: the last prompts (`> ...`) and replies, without tool calls, sub-agents or Markdown. It shows by itself when there's no saved output (sessions from before this feature, for example), and `v` in the list switches between the two (`last output · v conversation`). The choice isn't saved; each restart starts on the last output.
+For a Claude session, deckhand can also show the conversation from Claude's transcript. It shows by itself when there's no saved output (sessions from before this feature, for example), and `v` in the list switches between the two (`last output · v conversation`). The choice isn't saved; each restart starts on the last output.
+
+- **Prompts** are in the accent colour after `>`, with their line breaks. A prompt longer than 10 lines is cut, with `… N more lines`.
+- **Replies** are rendered from their Markdown, the way Claude shows them: paragraphs, bold headings, bulleted (`•`) and numbered lists with wrapped lines under the text, quotes with a `│` bar, **bold**, *italic*, `inline code` and link text in colour, and code blocks indented and in colour, with long lines cut with `…`. Tables are drawn with box characters and aligned columns. A table a little too wide for the pane has its widest columns narrowed and their cells wrapped; one far too wide shows each row as a list of `Header: value` lines.
+- **Tool calls** are a muted line each between the text, such as `● Bash: go test ./...` or `● Edit: pad.go`. Tool results and sub-agents aren't shown.
+- It's read from the last 2 MB of the transcript, at most 200 prompts and replies. Older ones are left out, with `… earlier messages not shown` at the top. A reply longer than 400 lines keeps its first 100 and last 300, with `… N more lines` between.
+- The wheel and shift+PgUp/PgDn scroll it, as with the last output, and the header shows `↑ N lines back`.
 
 ```toml
 [history]

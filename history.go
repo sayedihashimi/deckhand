@@ -290,9 +290,14 @@ func (s *Session) MaybeSaveScreen(now time.Time) {
 // history is what an exited session can show instead of its terminal: its
 // saved screen, and for Claude the conversation from its transcript.
 type history struct {
-	screen *savedScreen
-	conv   []convEntry
-	convAt time.Time // the transcript's modification time
+	screen  *savedScreen
+	conv    []convEntry
+	convCut bool      // older prompts and replies were left out
+	convAt  time.Time // the transcript's modification time
+
+	convMu    sync.Mutex
+	convW     int      // the width convLines was rendered for
+	convLines []string // the conversation, rendered (convBody)
 }
 
 // historyView is what the main pane shows for a session that isn't running.
@@ -346,7 +351,7 @@ func (s *Session) History() *history {
 			h.screen, _ = loadScreenFile(screenPath(id))
 		}
 		if tr != "" {
-			h.conv, h.convAt, _ = readConversation(tr)
+			h.conv, h.convCut, h.convAt, _ = readConversation(tr)
 		}
 		s.mu.Lock()
 		s.hist = h
@@ -532,48 +537,69 @@ func savedView(lines []string, w, rows, off int) []string {
 
 // Conversation ------------------------------------------------------------------
 
-// convEntry is a user prompt or an assistant reply, as plain lines.
+// convEntry is a user prompt or an assistant reply. A reply's parts are its
+// text blocks and tool calls, in order.
 type convEntry struct {
-	user  bool
-	lines []string
+	user   bool
+	prompt string // the prompt, with its line breaks
+	parts  []convPart
+}
+
+// convPart is a reply's text block (Markdown), or a tool call when tool is
+// set.
+type convPart struct {
+	text    string
+	tool    string
+	summary string // what the tool works on (toolSummary)
 }
 
 const (
 	// conversationTail is how much of the end of a transcript is read for
 	// the conversation view.
 	conversationTail = 2 << 20
-	maxConvEntries   = 12
-	maxPromptLines   = 3
+	// maxConvEntries is how many prompts and replies are kept; older ones
+	// are left out, with a mark.
+	maxConvEntries = 200
+	// maxPromptLines caps a prompt's lines, after wrapping.
+	maxPromptLines = 10
+	// A reply longer than maxReplyRows lines keeps its first replyHeadRows
+	// and its last maxReplyRows-replyHeadRows, with a mark between.
+	maxReplyRows  = 400
+	replyHeadRows = 100
 )
 
 // readConversation reads the last prompts and replies from a transcript.
-func readConversation(path string) ([]convEntry, time.Time, error) {
+// cut reports that older ones were left out.
+func readConversation(path string) (conv []convEntry, cut bool, at time.Time, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, false, time.Time{}, err
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, false, time.Time{}, err
 	}
-	if start := fi.Size() - conversationTail; start > 0 {
+	start := fi.Size() - conversationTail
+	if start > 0 {
 		if _, err := f.Seek(start, io.SeekStart); err != nil {
-			return nil, time.Time{}, err
+			return nil, false, time.Time{}, err
 		}
 	}
 	data, err := io.ReadAll(f)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, false, time.Time{}, err
 	}
-	return parseConversation(data), fi.ModTime(), nil
+	conv, cut = parseConversation(data)
+	return conv, cut || start > 0, fi.ModTime(), nil
 }
 
-// parseConversation keeps user prompts and assistant text from a transcript
-// (JSONL). Tool calls and results, sidechains (sub-agents) and meta entries
-// are left out; consecutive assistant entries make one reply.
-func parseConversation(data []byte) []convEntry {
-	var out []convEntry
+// parseConversation keeps user prompts, and assistant text and tool calls,
+// from a transcript (JSONL). Tool results, sidechains (sub-agents) and meta
+// entries are left out; consecutive assistant entries make one reply. Only
+// the last maxConvEntries are kept, and cut reports whether any were left
+// out.
+func parseConversation(data []byte) (out []convEntry, cut bool) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 64*1024), conversationTail+1)
 	for sc.Scan() {
@@ -598,27 +624,69 @@ func parseConversation(data []byte) []convEntry {
 			if text == "" {
 				continue
 			}
-			out = append(out, convEntry{user: true, lines: []string{text}})
+			out = append(out, convEntry{user: true, prompt: text})
 		case "assistant":
-			var blocks []json.RawMessage
-			if json.Unmarshal(e.Message.Content, &blocks) != nil {
-				continue
-			}
-			lines := replyLines(replyText(blocks))
-			if len(lines) == 0 {
+			parts := replyParts(e.Message.Content)
+			if len(parts) == 0 {
 				continue
 			}
 			if n := len(out); n > 0 && !out[n-1].user {
-				out[n-1].lines = append(out[n-1].lines, lines...)
+				out[n-1].parts = append(out[n-1].parts, parts...)
 				continue
 			}
-			out = append(out, convEntry{lines: lines})
+			out = append(out, convEntry{parts: parts})
 		}
 	}
 	if len(out) > maxConvEntries {
-		out = out[len(out)-maxConvEntries:]
+		out, cut = out[len(out)-maxConvEntries:], true
 	}
-	return out
+	return out, cut
+}
+
+// replyParts is an assistant entry's text blocks and tool calls.
+func replyParts(raw json.RawMessage) []convPart {
+	var blocks []struct {
+		Type  string          `json:"type"`
+		Text  string          `json:"text"`
+		Name  string          `json:"name"`
+		Input json.RawMessage `json:"input"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return nil
+	}
+	var parts []convPart
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			if text := cleanText(b.Text); strings.TrimSpace(text) != "" {
+				parts = append(parts, convPart{text: text})
+			}
+		case "tool_use":
+			if name := cleanText(oneLine(b.Name)); name != "" {
+				parts = append(parts, convPart{tool: name, summary: cleanText(toolSummary(b.Input))})
+			}
+		}
+	}
+	return parts
+}
+
+// cleanText makes transcript text safe to draw: line endings become \n,
+// escape sequences (colours, window titles, ...) are removed, and so are
+// the other control characters except \n and \t. A prompt with pasted
+// terminal output, or a reply quoting it, would otherwise reach the
+// terminal inside deckhand's frame.
+func cleanText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = ansi.Strip(s)
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20, r == 0x7f, r >= 0x80 && r < 0xa0:
+			return -1 // C0 (including \r), DEL and C1
+		}
+		return r
+	}, s)
 }
 
 // skippedPrompts are user entries that aren't something the user typed:
@@ -626,7 +694,8 @@ func parseConversation(data []byte) []convEntry {
 var skippedPrompts = []string{"<command-", "<local-command-", "<bash-", "<system-reminder>", "<task-notification>", "<user-prompt-submit-hook>"}
 
 // promptText is a user entry's typed text: a string, or the text blocks of
-// an array (tool results have none).
+// an array (tool results have none). Line breaks are kept; trailing spaces
+// and blank lines at either end are not.
 func promptText(raw json.RawMessage) string {
 	var text string
 	if json.Unmarshal(raw, &text) != nil {
@@ -643,57 +712,173 @@ func promptText(raw json.RawMessage) string {
 				parts = append(parts, b.Text)
 			}
 		}
-		text = strings.Join(parts, " ")
+		text = strings.Join(parts, "\n")
 	}
-	text = oneLine(text)
+	lines := strings.Split(cleanText(text), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " \t")
+	}
+	text = strings.Trim(strings.Join(lines, "\n"), "\n")
 	for _, p := range skippedPrompts {
-		if strings.HasPrefix(text, p) {
+		if strings.HasPrefix(strings.TrimSpace(text), p) {
 			return ""
 		}
 	}
 	return text
 }
 
-var (
-	stConvPrompt = lipgloss.NewStyle().Foreground(colAccent) // coloured, so not faint (see dimLine)
-	stConvReply  = lipgloss.NewStyle().Faint(true)
-)
+var stConvPrompt = lipgloss.NewStyle().Foreground(colAccent)
+
+// convBody returns the conversation rendered w cells wide. It's rendered
+// once per width and kept, since the view redraws many times a second.
+func (h *history) convBody(w int) []string {
+	h.convMu.Lock()
+	defer h.convMu.Unlock()
+	if h.convLines == nil || h.convW != w {
+		h.convLines = renderConversation(h.conv, h.convCut, w)
+		h.convW = w
+	}
+	return h.convLines
+}
+
+// convHeadRows is the lines above the conversation: a blank, the title and
+// a blank.
+const convHeadRows = 3
+
+// convScroll is how far back the conversation can scroll in w×rows cells.
+// Without a width (the session hasn't been sized yet), it's the width it
+// was last drawn at, so the two don't take turns re-rendering it.
+func (h *history) convScroll(w, rows int) int {
+	if w <= 0 {
+		h.convMu.Lock()
+		w = h.convW
+		h.convMu.Unlock()
+	}
+	return max(convHeadRows+len(h.convBody(w))-rows, 0)
+}
+
+// moreLines is the mark where lines were left out: "… 40 more lines".
+func moreLines(n int) string {
+	unit := "lines"
+	if n == 1 {
+		unit = "line"
+	}
+	return span{fmt.Sprintf("… %d more %s", n, unit), inMuted}.render()
+}
+
+// renderConversation draws the prompts and replies w cells wide, with a
+// two-cell margin on each side: a blank line between entries, the prompt
+// in the accent colour after "> ", the reply's Markdown rendered, and a
+// muted line per tool call.
+func renderConversation(conv []convEntry, cut bool, w int) []string {
+	tw := max(w-4, 10)
+	body := []string{}
+	if cut {
+		body = append(body, span{"… earlier messages not shown", inMuted}.render(), "")
+	}
+	for i, e := range conv {
+		if i > 0 {
+			body = append(body, "")
+		}
+		if e.user {
+			body = append(body, promptLines(e.prompt, tw)...)
+			continue
+		}
+		body = append(body, replyRows(e.parts, tw)...)
+	}
+	for i, l := range body {
+		if l != "" {
+			body[i] = "  " + l
+		}
+	}
+	return body
+}
+
+// promptLines is a prompt after "> ", wrapped, with its line breaks, and
+// cut after maxPromptLines.
+func promptLines(prompt string, w int) []string {
+	var lines []string
+	for i, l := range strings.Split(prompt, "\n") {
+		first := "  "
+		if i == 0 {
+			first = "> "
+		}
+		for _, wl := range strings.Split(ansi.Wrap(strings.ReplaceAll(l, "\t", "    "), w-2, ""), "\n") {
+			lines = append(lines, first+wl)
+			first = "  "
+		}
+	}
+	more := 0
+	if len(lines) > maxPromptLines {
+		more = len(lines) - (maxPromptLines - 1)
+		lines = lines[:maxPromptLines-1]
+	}
+	for i, l := range lines {
+		lines[i] = stConvPrompt.Render(strings.TrimRight(l, " "))
+	}
+	if more > 0 {
+		lines = append(lines, "  "+moreLines(more))
+	}
+	return lines
+}
+
+// replyRows is a reply: its text blocks rendered, with a blank line
+// between blocks, and a muted "● Tool: summary" line per tool call. A long
+// reply keeps its start and its end.
+func replyRows(parts []convPart, w int) []string {
+	var out []string
+	prevTool := false
+	for i, p := range parts {
+		if p.tool != "" {
+			if i > 0 && !prevTool {
+				out = append(out, "")
+			}
+			line := "● " + p.tool
+			if p.summary != "" {
+				line += ": " + p.summary
+			}
+			out = append(out, span{ansi.Truncate(line, w, "…"), inMuted}.render())
+			prevTool = true
+			continue
+		}
+		if i > 0 {
+			out = append(out, "")
+		}
+		out = append(out, renderMarkdown(p.text, w)...)
+		prevTool = false
+	}
+	if len(out) > maxReplyRows {
+		tail := maxReplyRows - replyHeadRows
+		cut := len(out) - maxReplyRows
+		out = append(append(out[:replyHeadRows:replyHeadRows], moreLines(cut)), out[len(out)-tail:]...)
+	}
+	return out
+}
 
 // conversationView renders the conversation in w×rows cells: a title, then
-// the prompts and replies wrapped to the width, the latest at the bottom.
-func conversationView(conv []convEntry, at time.Time, w, rows int, now time.Time) []string {
+// the rendered body, ending off lines above its last line. When it all
+// fits, it starts at the top.
+func conversationView(body []string, at time.Time, w, rows, off int, now time.Time) []string {
 	title := "  last conversation (from the transcript"
 	if !at.IsZero() {
 		title += ", " + shortAge(now.Sub(at)) + " ago"
 	}
 	title += ")"
 	blank := strings.Repeat(" ", max(w, 0))
-	head := []string{blank, fit(stMuted.Render(title), w), blank}
-	tw := max(w-4, 10)
-	var body []string
-	for _, e := range conv {
-		if e.user {
-			wrapped := strings.Split(ansi.Wrap("> "+e.lines[0], tw, ""), "\n")
-			if len(wrapped) > maxPromptLines {
-				wrapped = append(wrapped[:maxPromptLines-1], ansi.Truncate(wrapped[maxPromptLines-1], tw-1, "")+"…")
-			}
-			for _, l := range wrapped {
-				body = append(body, fit("  "+stConvPrompt.Render(l), w))
-			}
-			continue
-		}
-		for _, p := range e.lines {
-			for _, l := range strings.Split(ansi.Wrap(p, tw, ""), "\n") {
-				body = append(body, fit("  "+stConvReply.Render(l), w))
-			}
-		}
+	all := make([]string, 0, convHeadRows+len(body))
+	all = append(all, "", stMuted.Render(title), "")
+	all = append(all, body...)
+	start := 0
+	if len(all) > rows {
+		off = min(max(off, 0), len(all)-rows)
+		start = len(all) - rows - off
 	}
-	if room := rows - len(head); len(body) > room {
-		body = body[len(body)-max(room, 0):]
+	out := make([]string, 0, rows)
+	for i := start; i < len(all) && len(out) < rows; i++ {
+		out = append(out, fit(all[i], w)+"\x1b[0m")
 	}
-	out := append(head, body...)
 	for len(out) < rows {
 		out = append(out, blank)
 	}
-	return out[:rows]
+	return out
 }

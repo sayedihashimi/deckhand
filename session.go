@@ -106,6 +106,7 @@ type Session struct {
 	histLoading atomic.Bool
 	wantConv    bool // v: show the conversation instead of the output
 	viewRows    int  // terminal rows, for scrolling the saved screen
+	viewCols    int  // terminal columns, for scrolling the conversation
 
 	// Making its worktree (see worktreeui.go).
 	creating  atomic.Bool // the worktree doesn't exist yet, so it isn't saved
@@ -580,7 +581,7 @@ func (s *Session) Paste(text string) {
 func (s *Session) Resize(width, height int) {
 	s.mu.Lock()
 	emu, pty, running := s.emu, s.pty, s.running
-	s.viewRows = height
+	s.viewCols, s.viewRows = width, height
 	s.mu.Unlock()
 	if emu == nil || width < 10 || height < 3 {
 		return
@@ -716,8 +717,8 @@ func (s *Session) ScrollOffset() int {
 
 // savedScroll reports whether the session isn't running and shows
 // something other than this run's terminal, and if so how far back it can
-// scroll: the saved screen's lines beyond one screenful, or 0 for the
-// conversation and the "Not running" message.
+// scroll: the saved screen's or the conversation's lines beyond one
+// screenful, or 0 for the "Not running" message.
 func (s *Session) savedScroll() (most int, ok bool) {
 	if s.Running() {
 		return 0, false
@@ -731,6 +732,11 @@ func (s *Session) savedScroll() (most int, ok bool) {
 		rows := max(s.viewRows, 1)
 		s.mu.Unlock()
 		return max(len(st.hist.screen.lines)-rows, 0), true
+	case viewConversation:
+		s.mu.Lock()
+		cols, rows := s.viewCols, max(s.viewRows, 1)
+		s.mu.Unlock()
+		return st.hist.convScroll(cols, rows), true
 	}
 	return 0, true
 }

@@ -23,7 +23,8 @@ import (
 // (f), plus an exited shell)
 // and saves deckhand's
 // screen as a PNG, with the exited shell's restored output, a session
-// header with a long reply (replyScene), the config
+// header with a long reply (replyScene), an exited Claude session's
+// conversation view (convScene), the config
 // screen ("c", testing an agent with t), the help opened from it (F1) and the api session's diff
 // preview ("d") below it, the folder picker (o on the worktree session),
 // the color picker (C; the sessions and a group have colors), the
@@ -382,6 +383,7 @@ editor = 'code "{dir}"'
 	both = append(append(both, blank), stateShot...)
 	both = append(append(both, blank), replyScene(t, exe, path)...)
 	both = append(append(both, blank), padScene(t, exe, path)...)
+	both = append(append(both, blank), convScene(t, exe, path)...)
 
 	f, err := os.Create(out)
 	if err != nil {
@@ -470,6 +472,52 @@ event Stop
 	t.Logf("long reply in the header:\n%s", h.screen())
 	h.send("q")
 	h.send("y")
+	h.waitExit(10 * time.Second)
+	return shot
+}
+
+// convScene is an exited Claude session's conversation view (v, #89): the
+// transcript's reply rendered from Markdown, with tool call lines, a list
+// and a table drawn with box characters. The session runs once so that
+// deckhand saves it, then deckhand restarts and v shows the conversation.
+func convScene(t *testing.T, exe, path string) termshot.Screen {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "src", "api")
+	_ = os.MkdirAll(dir, 0o755)
+	fence := "```"
+	_ = os.WriteFile(filepath.Join(dir, "hookapp.txt"), []byte(`event SessionStart
+reply 61000 I'll look at the **session check** in `+"`auth.go`"+` first.
+tool Read auth.go
+tool Bash go test ./auth/...
+reply 64000 ## Fixed\n\nThe redirect loop came from the session check running *before* the cookie was set.\n\n- moved the check after the token refresh\n- added a test for the expired-cookie case\n\n| File | Change | Lines |\n|------|--------|------:|\n| auth.go | moved the session check | 12 |\n| auth_test.go | new test | 48 |\n\nRun it with:\n\n`+fence+`\ngo test ./auth/...\n`+fence+`
+event Stop
+say done
+`), 0o644)
+	home := t.TempDir()
+	data, _ := json.Marshal([]map[string]any{{"id": "shot-conv", "name": "api", "agent": "claude", "dir": dir,
+		"created": time.Now(), "claude_session_id": "66666666-6666-6666-6666-666666666666"}})
+	if err := os.WriteFile(filepath.Join(home, "sessions.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := startHarnessSize(t, exe, envWith(home, path), dir, 120, 34)
+	h.waitFor("api", 10*time.Second)
+	h.send("\r")
+	h.waitFor("done", 15*time.Second)
+	time.Sleep(300 * time.Millisecond)
+	h.send("\x11q")
+	h.waitFor("Quit and end 1 running", 5*time.Second)
+	h.send("y")
+	h.waitExit(10 * time.Second)
+
+	h = startHarnessSize(t, exe, envWith(home, path), dir, 120, 34)
+	h.waitFor("v conversation", 10*time.Second)
+	h.send("v")
+	h.waitFor("conversation · v last output", 5*time.Second)
+	h.waitFor("└──", 5*time.Second)
+	time.Sleep(300 * time.Millisecond)
+	shot := screenFromEmulator(h.emu)
+	t.Logf("conversation view:\n%s", h.screen())
+	h.send("q")
 	h.waitExit(10 * time.Second)
 	return shot
 }

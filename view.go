@@ -617,8 +617,11 @@ func (m *model) renderMain(w, h int) ([]string, *tea.Cursor) {
 	}
 	if off > 0 {
 		back := " · wheel down, shift+PgDn or any key to return"
-		if hs.view == viewScreen {
+		switch hs.view {
+		case viewScreen:
 			back = " · wheel down or shift+PgDn to return · last output"
+		case viewConversation:
+			back = " · wheel down or shift+PgDn to return · conversation"
 		}
 		header = lipgloss.NewStyle().Foreground(colWorking).Bold(true).
 			Render(fmt.Sprintf(" ↑ %d lines back", off)) +
@@ -632,7 +635,7 @@ func (m *model) renderMain(w, h int) ([]string, *tea.Cursor) {
 	case viewScreen:
 		return padLines(append(lines, savedView(hs.hist.screen.lines, w, th, off)...), w, h), nil
 	case viewConversation:
-		return padLines(append(lines, conversationView(hs.hist.conv, hs.hist.convAt, w, th, time.Now())...), w, h), nil
+		return padLines(append(lines, conversationView(hs.hist.convBody(w), hs.hist.convAt, w, th, off, time.Now())...), w, h), nil
 	}
 
 	emu := s.Emulator()
