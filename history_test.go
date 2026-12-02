@@ -292,6 +292,38 @@ func TestPromptText(t *testing.T) {
 	}
 }
 
+func TestConversationStripsControls(t *testing.T) {
+	nasty := "see \x1b[31mred\x1b[0m here\x1b]0;x\x07 bare\x1b bell\x07 csi\u009b end\r\nnext"
+	enc, _ := json.Marshal(nasty)
+	tool, _ := json.Marshal(map[string]any{"command": "echo \x1b[1mbold\x1b[0m\x07"})
+	tr := `{"type":"user","message":{"content":` + string(enc) + `}}` + "\n" +
+		`{"type":"assistant","message":{"content":[{"type":"text","text":` + string(enc) + `},{"type":"tool_use","name":"Bash","input":` + string(tool) + `}]}}` + "\n"
+	conv, _ := parseConversation([]byte(tr))
+	if len(conv) != 2 {
+		t.Fatalf("%d entries", len(conv))
+	}
+	lines := renderConversation(conv, false, 80)
+	plain := strings.Join(stripped(lines), "\n")
+	for _, want := range []string{"> see red here", "  see red here", "● Bash: echo bold", "next"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("missing %q:\n%s", want, plain)
+		}
+	}
+	for i, l := range lines {
+		for _, bad := range []string{"\x07", "\x1b]", "\u009b", "\x9b", "\r"} {
+			if strings.Contains(l, bad) {
+				t.Errorf("line %d has %q: %q", i, bad, l)
+			}
+		}
+		// Only the renderer's own SGR styling may remain.
+		for _, r := range ansi.Strip(l) {
+			if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 {
+				t.Errorf("line %d has control %U: %q", i, r, l)
+			}
+		}
+	}
+}
+
 // renderedConv renders a transcript's conversation w cells wide, without
 // styles.
 func renderedConv(t *testing.T, transcript string, w int) []string {

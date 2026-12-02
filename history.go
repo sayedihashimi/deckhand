@@ -658,16 +658,35 @@ func replyParts(raw json.RawMessage) []convPart {
 	for _, b := range blocks {
 		switch b.Type {
 		case "text":
-			if strings.TrimSpace(b.Text) != "" {
-				parts = append(parts, convPart{text: b.Text})
+			if text := cleanText(b.Text); strings.TrimSpace(text) != "" {
+				parts = append(parts, convPart{text: text})
 			}
 		case "tool_use":
-			if b.Name != "" {
-				parts = append(parts, convPart{tool: b.Name, summary: toolSummary(b.Input)})
+			if name := cleanText(oneLine(b.Name)); name != "" {
+				parts = append(parts, convPart{tool: name, summary: cleanText(toolSummary(b.Input))})
 			}
 		}
 	}
 	return parts
+}
+
+// cleanText makes transcript text safe to draw: line endings become \n,
+// escape sequences (colours, window titles, ...) are removed, and so are
+// the other control characters except \n and \t. A prompt with pasted
+// terminal output, or a reply quoting it, would otherwise reach the
+// terminal inside deckhand's frame.
+func cleanText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = ansi.Strip(s)
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20, r == 0x7f, r >= 0x80 && r < 0xa0:
+			return -1 // C0 (including \r), DEL and C1
+		}
+		return r
+	}, s)
 }
 
 // skippedPrompts are user entries that aren't something the user typed:
@@ -695,7 +714,7 @@ func promptText(raw json.RawMessage) string {
 		}
 		text = strings.Join(parts, "\n")
 	}
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	lines := strings.Split(cleanText(text), "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimRight(l, " \t")
 	}
