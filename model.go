@@ -379,6 +379,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		msg = tea.KeyPressMsg(keyCase(tea.Key(msg)))
 		debugf("key press %q code=%d mod=%d", msg.String(), msg.Code, msg.Mod)
 		if lockOrModifierKey(msg.Code) {
 			return m, nil
@@ -433,7 +434,7 @@ func (m *model) resizeAll() {
 }
 
 func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	key := k.String()
+	key := commandKey(tea.Key(k)) // text fields and the agent get k itself
 
 	if m.help != nil {
 		m.helpKey(key)
