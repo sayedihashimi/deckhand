@@ -51,6 +51,9 @@ type Session struct {
 
 	// Cost so far (see cost.go), kept so an exited session still shows it.
 	Cost *sessionCost `json:"cost,omitempty"`
+	// The Claude conversations R replaced with a fresh one, oldest first
+	// (restart.go). Nothing reads them yet.
+	PreviousSessionIDs []string `json:"previous_session_ids,omitempty"`
 	// Fields this build doesn't know, kept from sessions.json (store.go).
 	extra extraFields
 	// A fork (see fork.go): forkOf is the Claude session ID whose

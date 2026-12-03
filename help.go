@@ -81,7 +81,7 @@ var helpGroups = []helpGroup{
 		{keys: "o O t", desc: "editor / Explorer / terminal", match: []string{"o", "O", "t"}, footer: "o editor · O explorer · t terminal", short: "o/O/t open"},
 		{keys: "r", desc: "rename (a session or group)", match: []string{"r"}, footer: "r rename"},
 		{keys: "c", desc: "settings (config screen)", match: []string{"c"}, footer: "c config"},
-		{keys: "K", desc: "end it (it stays in the list)", match: []string{"K"}},
+		{keys: "K R", desc: "end it; R: restart it fresh", match: []string{"K", "R"}},
 		{keys: "x del", desc: "end, remove; on a group: delete", match: []string{"x", "delete"}},
 		// The toggle and back keys are configurable ([list] toggle_key and
 		// back_key); withListKeys shows the configured ones in place of F3
