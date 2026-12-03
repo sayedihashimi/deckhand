@@ -127,6 +127,7 @@ func TestRestartFreshLaunchIsFresh(t *testing.T) {
 	_, cmd := m.handleKey(key("enter"))
 	runCmd(m, cmd)
 	a, _ := s.agent()
+	a.Exe = "git" // on PATH, unlike claude on CI
 	spec, err := buildLaunch(a, s.ID, s.ClaudeSessionID, false, launchExtras{})
 	if err != nil {
 		t.Fatal(err)
