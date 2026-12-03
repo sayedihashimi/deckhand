@@ -160,10 +160,11 @@ func (m *model) renderSidebar(w, h int) []string {
 	}
 
 	// Three lines per session and one per group header (two with the
-	// blank line above it); keep the selection in view, unless dragging:
-	// then the list scrolls with the pointer instead.
+	// blank line above it); keep the selection in view, unless dragging
+	// (the list scrolls with the pointer instead) or the wheel scrolled it
+	// (listwheel.go).
 	avail := h - len(lines)
-	if r := m.selRow(rows); r >= 0 && !m.dragging() {
+	if r := m.selRow(rows); r >= 0 && !m.dragging() && !m.wheelScrolled() {
 		if r < m.scroll {
 			m.scroll = r
 		}

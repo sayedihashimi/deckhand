@@ -49,6 +49,7 @@ type model struct {
 	costSavedAt time.Time // when sessions.json was last saved for a cost change
 	sel         int
 	scroll      int
+	wheelFrom   *listSel // the selection when the wheel last scrolled the list (listwheel.go)
 	focus       focusArea
 	width       int
 	height      int
@@ -611,7 +612,9 @@ func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.padKey(k)
 	}
 
-	// Sidebar.
+	// Sidebar. Any key here brings the selection back into view after the
+	// wheel scrolled it away (listwheel.go).
+	m.wheelFrom = nil
 	switch key {
 	case listOpts.back(), "ctrl+q", "ctrl+]":
 		m.setListHidden(false)
@@ -804,7 +807,8 @@ const wheelLines = 3
 
 // handleMouse routes the wheel and clicks.
 //
-//   - Sidebar: the wheel moves the selection; a click selects a session.
+//   - Sidebar: the wheel scrolls the list, leaving the selection alone; a
+//     click selects a session.
 //   - Terminal, when the app has turned on mouse reporting (e.g. a
 //     fullscreen TUI): events are forwarded so the app scrolls itself.
 //   - Terminal otherwise: the wheel scrolls deckhand's scrollback; on the
@@ -851,9 +855,9 @@ func (m *model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		case tea.MouseWheelMsg:
 			switch ms.Button {
 			case tea.MouseWheelUp:
-				m.moveSel(-1)
+				m.wheelList(-1)
 			case tea.MouseWheelDown:
-				m.moveSel(1)
+				m.wheelList(1)
 			}
 		case tea.MouseClickMsg:
 			if ms.Button == tea.MouseLeft && ms.Y >= 2 {
