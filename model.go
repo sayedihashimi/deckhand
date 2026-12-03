@@ -244,6 +244,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case worktreeCreatedMsg:
 		return m, m.worktreeCreated(msg)
 
+	case restartReadyMsg:
+		return m, m.restartReady(msg.s)
+
 	case worktreeSetupMsg:
 		return m, m.worktreeSetupDone(msg)
 
@@ -766,6 +769,8 @@ func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return nil
 			}}
 		}
+	case "R":
+		m.askRestartFresh()
 	case "q", "ctrl+c":
 		if m.padQuitBlocked() {
 			return m, nil // notes couldn't be saved: q again quits anyway

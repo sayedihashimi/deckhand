@@ -180,6 +180,7 @@ A session is named after its folder (a worktree session after its branch), and `
 - A name Claude was started with (for example by a wrapper that passes `--name`) isn't a rename, nor is Claude writing it again on resume, so such a session still gets the automatic title. Claude's title counts as a rename only when it differs from the one before it.
 - `sessions.json` keeps the name and where it came from (`name_source`: `folder`, `ai`, `claude` or `user`), so after a restart the name stays and an older title doesn't come back.
 - A fork keeps its `<name> (fork)` name until you rename it, with `/rename` in the fork or with `r`.
+- `R` (restart with a new conversation) puts a name from Claude's title back to the folder's name, and the new conversation's title then replaces it. A name set with `r` is kept.
 
 To keep the names deckhand gives, turn **Title** off on the [config screen](#the-config-screen), or set `follow_claude_title = false` under `[list]`. Other agents keep their folder's name.
 
@@ -272,6 +273,7 @@ Press `?` in the session list, or `F1` anywhere (also inside a session, the new-
 | r | Rename the session. On a group header: rename the group |
 | c | Config screen: agents, notifications, the session list, history and open commands (see [The config screen](#the-config-screen)) |
 | K | End the session's process (it stays in the list) |
+| R | Restart the session with a new conversation, in the same entry, after asking (`Y/n`: `enter` answers yes, `n` or `esc` cancels). A running session is ended first, as with `K`. It starts the way shift+enter does: Claude gets a new session ID and no `--resume`, and a custom agent runs its normal command, not its `resume` one. The entry keeps its place, group, color, scratch pad, and a worktree session its worktree and branch. Its saved last output, conversation view, cost and `forked_from` are cleared, and a name from Claude's title goes back to the folder's name and then follows the new conversation's title (a name you set with `r` is kept). The old Claude session ID is added to `previous_session_ids` in `sessions.json`; its transcript stays on disk, so `claude --resume` can still find it. Does nothing on a group header |
 | x (or delete) | End and remove the session, after asking (`Y/n`: `enter` answers yes, `n` or `esc` cancels). When its scratch pad has notes, they're kept in the archive, or `D` removes the session and deletes them (see [Scratch pad](#scratch-pad)). For a worktree session, its worktree and branch are removed too if the work is merged; otherwise you choose (see [Worktree sessions](#worktree-sessions)). On a group header: delete the group, after asking; its sessions move to "(no group)" and none are removed |
 | F3 | Hide or show the session list (see [Hiding the session list](#hiding-the-session-list)) |
 | F5 (or ctrl+q, ctrl+]) | Show the session list if it's hidden |
@@ -674,7 +676,7 @@ Each session has a scratch pad: a small text editor for notes about that session
 - **Your editor:** `ctrl+o` saves the pad and opens its file with the editor `o` uses (`[open] editor`, else VS Code, else Notepad), with the file's path in place of `{dir}`. When the file changes, deckhand reloads the pad; `ctrl+z` brings back what the pad had before.
 - **Storage:** the notes are a Markdown file per session, `%LOCALAPPDATA%\deckhand\notes\<session id>.md` (under `DECKHAND_HOME` when it's set); nothing is written to your repos. They're saved a second after you stop typing, when you leave the pad, when you switch sessions and when you quit. An empty pad has no file. Each save writes a temporary file and renames it, as `sessions.json` is saved.
 - **When a save fails** (say, another program holds the file), the footer says why, and deckhand tries again a second later, until it works. `ctrl+o` doesn't open the editor until the notes are saved. `x` doesn't remove the session if its notes can't be saved, archived or deleted: it says why and leaves the session as it was. `q` says which notes it couldn't save and doesn't quit; press `q` again within a few seconds to quit anyway.
-- **Removing a session** (`x`) keeps its notes in `notes\archive\<session id> <name>.md`; answer `D` instead of `y` to delete them. A fork (`f`) or a new session with shift+enter starts with an empty pad.
+- **Removing a session** (`x`) keeps its notes in `notes\archive\<session id> <name>.md`; answer `D` instead of `y` to delete them. A fork (`f`) or a new session with shift+enter starts with an empty pad. `R` (restart with a new conversation) keeps the pad: the notes file is named after deckhand's session ID, which `R` doesn't change.
 
 ```toml
 [pad]
