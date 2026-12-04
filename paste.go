@@ -49,12 +49,17 @@ func pasteSameLines(a, b string) bool {
 	return norm(a) == norm(b)
 }
 
-// terminalPasteText is the text a terminal paste sends to the agent. When
-// the paste is the clipboard with its line breaks doubled, it's the
-// clipboard's text with one CR for each line end (CRLF, CR or LF), as a
-// terminal's paste sends it and as the pad's send does, and without other
-// control characters. Any other paste goes as it came, including one that
-// is the clipboard already (Windows Terminal's, which sends CR alone).
+// terminalPasteText is the text a terminal paste sends to the agent: the
+// paste with one CR for each line end, as a terminal's paste sends it
+// without deckhand in between, and as the pad's send does. When the paste is
+// the clipboard with its line breaks doubled, the clipboard's text is used
+// instead, with its line ends (CRLF, CR or LF) made one CR each and without
+// other control characters, so a real blank line survives. Other pastes
+// keep their other characters as they came.
+//
+// A lone LF in a paste is a line break: in win32-input-mode the reader has
+// already turned each CR into LF, so Windows Terminal's paste, which sends
+// CR alone, arrives with LF.
 //
 // CR, not LF: through ConPTY a program in VT input mode (Claude) gets either
 // as it was sent, but one reading key events (pwsh's PSReadLine) gets CR as
@@ -62,9 +67,13 @@ func pasteSameLines(a, b string) bool {
 // script would run out of order.
 func terminalPasteText(text string) string {
 	if clip, ok := clipboardPasteText(text); ok {
-		if fixed := cleanPadText(clip); fixed != text {
-			return strings.ReplaceAll(fixed, "\n", "\r")
-		}
+		text = cleanPadText(clip)
 	}
-	return text
+	return pasteCR(text)
+}
+
+// pasteCR makes each line end in text (CRLF, CR or LF) one CR.
+func pasteCR(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\r")
+	return strings.ReplaceAll(text, "\n", "\r")
 }

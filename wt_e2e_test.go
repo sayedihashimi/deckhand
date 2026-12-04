@@ -262,10 +262,11 @@ func TestE2EWTPaste(t *testing.T) {
 			got.WriteString(strings.TrimSuffix(strings.TrimSpace(line[i+5:]), `"`))
 		}
 	}
-	// Bubble Tea's reader turns the line break into LF in this mode. (Without
+	// Bubble Tea's reader turns the line break into LF in this mode, and
+	// deckhand sends it on as CR, as the terminal sent it. (Without
 	// win32-input-mode, the same paste arrives with the CR but with a NUL
 	// before each shifted character: "\x00~\x00$\x00_".)
-	want := `\x1b[200~hello world\nsecond [line] ~$_\x1b[201~`
+	want := `\x1b[200~hello world\rsecond [line] ~$_\x1b[201~`
 	if got.String() != want {
 		t.Fatalf("paste: got %s, want %s; screen:\n%s", got.String(), want, s)
 	}
