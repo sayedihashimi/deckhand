@@ -45,11 +45,14 @@ func TestTerminalPasteText(t *testing.T) {
 	}{
 		{"WezTerm's CRLF, doubled", "alpha\r\n\r\nbeta\r\ngamma\r\n", "alpha\n\n\n\nbeta\n\ngamma\n\n", "alpha\r\rbeta\rgamma\r", nil, 1},
 		{"control characters dropped", "one\x1b\r\ntwo\t2", "one\n\ntwo\t2", "one\rtwo\t2", nil, 1},
-		{"not the clipboard", "alpha\r\nbeta", "other\n\ntext", "other\n\ntext", nil, 1},
-		{"Windows Terminal's CR", "alpha\r\n\r\nbeta", "alpha\n\nbeta", "alpha\n\nbeta", nil, 1},
-		{"the clipboard already", "alpha\nbeta", "alpha\nbeta", "alpha\nbeta", nil, 1},
-		{"no clipboard", "", "alpha\n\nbeta", "alpha\n\nbeta", errors.New("no clipboard"), 1},
-		{"empty clipboard", "", "alpha\n\nbeta", "alpha\n\nbeta", nil, 1},
+		{"not the clipboard", "alpha\r\nbeta", "other\n\ntext", "other\r\rtext", nil, 1},
+		{"Windows Terminal's CR", "one\r\ntwo\r\nthree", "one\ntwo\nthree", "one\rtwo\rthree", nil, 1},
+		{"Windows Terminal's CR, blank line", "alpha\r\n\r\nbeta", "alpha\n\nbeta", "alpha\r\rbeta", nil, 1},
+		{"the clipboard already", "alpha\nbeta", "alpha\nbeta", "alpha\rbeta", nil, 1},
+		{"CRLF in the paste", "", "one\r\ntwo", "one\rtwo", nil, 1},
+		{"other characters kept", "", "one\ttwo\x07\nthree", "one\ttwo\x07\rthree", nil, 1},
+		{"no clipboard", "", "alpha\n\nbeta", "alpha\r\rbeta", errors.New("no clipboard"), 1},
+		{"empty clipboard", "", "alpha\n\nbeta", "alpha\r\rbeta", nil, 1},
 		{"one line", "one line", "one line", "one line", nil, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -64,16 +67,18 @@ func TestTerminalPasteText(t *testing.T) {
 	}
 }
 
-// A tea.PasteMsg with the terminal focused reaches the agent with the
-// clipboard's line breaks, bracketed when the agent asked for that.
+// A tea.PasteMsg with the terminal focused reaches the agent with one CR
+// for each of the clipboard's line breaks, bracketed when the agent asked
+// for that.
 func TestTerminalPaste(t *testing.T) {
 	for _, c := range []struct {
 		name, clip, paste, want string
 		reads                   int
 	}{
 		{"doubled CRLF", "alpha\r\n\r\nbeta\r\ngamma", "alpha\n\n\n\nbeta\n\ngamma", "\x1b[200~alpha\r\rbeta\rgamma\x1b[201~", 1},
-		{"not the clipboard", "something else", "alpha\n\nbeta", "\x1b[200~alpha\n\nbeta\x1b[201~", 1},
-		{"Windows Terminal's CR", "alpha\r\n\r\nbeta", "alpha\n\nbeta", "\x1b[200~alpha\n\nbeta\x1b[201~", 1},
+		{"not the clipboard", "something else", "alpha\n\nbeta", "\x1b[200~alpha\r\rbeta\x1b[201~", 1},
+		{"Windows Terminal's CR", "one\r\ntwo", "one\ntwo", "\x1b[200~one\rtwo\x1b[201~", 1},
+		{"Windows Terminal's CR, blank line", "alpha\r\n\r\nbeta", "alpha\n\nbeta", "\x1b[200~alpha\r\rbeta\x1b[201~", 1},
 		{"one line", "alpha", "alpha", "\x1b[200~alpha\x1b[201~", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
