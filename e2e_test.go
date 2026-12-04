@@ -56,6 +56,14 @@ func startHarnessSize(t *testing.T, exe string, env []string, dir string, w, h i
 // startHarnessArgs starts deckhand with command-line arguments.
 func startHarnessArgs(t *testing.T, exe string, args, env []string, dir string, w, h int) *harness {
 	t.Helper()
+	return startHarnessEmu(t, exe, args, env, dir, vt.NewSafeEmulator(w, h))
+}
+
+// startHarnessEmu starts deckhand with its output going to emu, which can
+// have handlers registered for sequences the test looks for.
+func startHarnessEmu(t *testing.T, exe string, args, env []string, dir string, emu *vt.SafeEmulator) *harness {
+	t.Helper()
+	w, h := emu.Width(), emu.Height()
 	pty, err := xpty.NewPty(w, h)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +74,7 @@ func startHarnessArgs(t *testing.T, exe string, args, env []string, dir string, 
 	if err := pty.Start(cmd); err != nil {
 		t.Fatal(err)
 	}
-	hs := &harness{t: t, pty: pty, emu: vt.NewSafeEmulator(w, h), cmd: cmd}
+	hs := &harness{t: t, pty: pty, emu: emu, cmd: cmd}
 	go func() {
 		buf := make([]byte, 64*1024)
 		for {

@@ -62,7 +62,9 @@ func keyCase(k tea.Key) tea.Key {
 // shift alone. So with Caps Lock on, k still moves up and K (end the
 // process) still needs shift. That's for a record, or a key that reports
 // Caps Lock. Plain text can't tell Caps Lock from shift, so there a capital
-// stays the shifted command.
+// stays the shifted command. Windows Terminal would send plain text after
+// Bubble Tea's kitty push, so deckhand keeps it on records
+// (kittyStackFilter).
 func commandKey(k tea.Key) string {
 	if k.Mod&(uv.ModCtrl|uv.ModAlt|uv.ModSuper|uv.ModMeta|uv.ModHyper) == 0 &&
 		(k.BaseCode != 0 || k.Mod&uv.ModCapsLock != 0) {

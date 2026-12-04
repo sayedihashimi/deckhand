@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 
 	"golang.org/x/sys/windows"
@@ -19,6 +20,16 @@ func enableKeyRecords() {
 	if wantKeyRecords(os.Getenv) {
 		writeConsoleVT("\x1b[?9001h")
 	}
+}
+
+// programOutput is where Bubble Tea writes: the console, without the kitty
+// keyboard stack sequences when win32-input-mode is on, so that Windows
+// Terminal keeps sending key records (see kittyStackFilter).
+func programOutput() io.Writer {
+	if wantKeyRecords(os.Getenv) {
+		return &kittyFilteredFile{File: os.Stdout}
+	}
+	return os.Stdout
 }
 
 func disableKeyRecords() {
