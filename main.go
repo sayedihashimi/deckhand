@@ -69,7 +69,7 @@ State is kept in %LOCALAPPDATA%\deckhand (override with DECKHAND_HOME).`)
 		m.flashAt = m.flashAt.Add(10 * time.Second)
 	}
 	enableKeyRecords()
-	_, err := tea.NewProgram(m).Run()
+	_, err := tea.NewProgram(m, tea.WithOutput(programOutput())).Run()
 	disableKeyRecords()
 	if temp {
 		cleanupTempSessions(m.sessions, 5*time.Second)

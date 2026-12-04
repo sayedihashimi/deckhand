@@ -6,9 +6,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/vt"
 )
 
 // Typing with Caps Lock on, as WezTerm and Windows Terminal send it in
@@ -92,4 +97,59 @@ func agentGot(h *harness, want string) {
 		}
 	}
 	h.t.Fatalf("the agent got %s, want %s; screen:\n%s", got, want, h.screen())
+}
+
+// Where deckhand turns on win32-input-mode (Windows Terminal, WezTerm), it
+// doesn't push kitty keyboard flags to the terminal, so Windows Terminal
+// keeps sending key records with Caps Lock in them instead of plain text
+// (see kittyStackFilter). Elsewhere Bubble Tea's push goes out as before.
+func TestE2EKittyPush(t *testing.T) {
+	exe := buildDeckhand(t)
+	path := os.Getenv("SystemRoot") + `\System32`
+	for _, c := range []struct {
+		term string
+		env  func(home, path string) []string
+		push bool
+	}{
+		{"Windows Terminal", wtEnv, false},
+		{"WezTerm", weztermEnv, false},
+		{"other terminal", envWith, true},
+	} {
+		t.Run(c.term, func(t *testing.T) {
+			emu := vt.NewSafeEmulator(140, 40)
+			var mu sync.Mutex
+			var seen []string
+			note := func(s string) {
+				mu.Lock()
+				seen = append(seen, s)
+				mu.Unlock()
+			}
+			for _, intro := range []byte{'>', '<', '='} {
+				emu.RegisterCsiHandler(ansi.Command(intro, 0, 'u'), func(ansi.Params) bool {
+					note(string(intro))
+					return true
+				})
+			}
+			h := startHarnessEmu(t, exe, nil, c.env(t.TempDir(), path), t.TempDir(), emu)
+			h.waitFor("No sessions yet", 10*time.Second)
+			// The query goes out either way, after the push; wait for it.
+			time.Sleep(500 * time.Millisecond)
+			mu.Lock()
+			pushed := slices.Contains(seen, ">")
+			got := slices.Clone(seen)
+			mu.Unlock()
+			if pushed != c.push {
+				t.Errorf("kitty push sent: %v, want %v (kitty stack sequences seen: %q)", pushed, c.push, got)
+			}
+			if !c.push && len(got) > 0 {
+				t.Errorf("kitty stack sequences reached the terminal: %q", got)
+			}
+			if c.push {
+				h.send("q")
+			} else {
+				h.wtType("q")
+			}
+			h.waitExit(10 * time.Second)
+		})
+	}
 }
