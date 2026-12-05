@@ -31,7 +31,7 @@ func TestE2EFolderJump(t *testing.T) {
 		t.Skip("pwsh not found")
 	}
 	path := filepath.Dir(pwsh) + ";" + os.Getenv("SystemRoot") + `\System32`
-	root := t.TempDir()
+	root := substDrive(t, t.TempDir()) // short paths, so CI's long temp path isn't cut off
 	jumpTree(t, root)
 	home := t.TempDir()
 	cfg := filepath.Join(home, "config.toml")
@@ -68,7 +68,7 @@ func TestE2EFolderBrowse(t *testing.T) {
 		t.Skip("pwsh not found")
 	}
 	path := filepath.Dir(pwsh) + ";" + os.Getenv("SystemRoot") + `\System32`
-	root := t.TempDir()
+	root := substDrive(t, t.TempDir()) // short paths, so CI's long temp path isn't cut off
 	jumpTree(t, root)
 	home := t.TempDir()
 	h := startHarness(t, exe, envWith(home, path), root)
@@ -78,26 +78,26 @@ func TestE2EFolderBrowse(t *testing.T) {
 	h.waitFor("Start in", 5*time.Second)
 	h.send("zz")
 	h.send("\x02") // ctrl+b
-	h.waitFor("Browse "+displayPath(root)+`\`, 3*time.Second)
+	h.waitFor("Browse "+withSep(displayPath(root)), 3*time.Second)
 	h.waitFor(`elsewhere\`, 3*time.Second)
 	h.send("\x1b")
 	h.waitGone("Browse ", 3*time.Second)
 	h.waitFor("Start in  "+displayPath(filepath.Join(root, "zz"))+"  ✗", 3*time.Second)
 
 	h.send("\x02")
-	h.waitFor("Browse "+displayPath(root)+`\`, 3*time.Second)
+	h.waitFor("Browse "+withSep(displayPath(root)), 3*time.Second)
 	h.send("s")      // filter: src
 	h.send("\x1b[C") // → into src
-	h.waitFor("Browse "+displayPath(filepath.Join(root, "src"))+`\`, 3*time.Second)
+	h.waitFor("Browse "+withSep(displayPath(filepath.Join(root, "src"))), 3*time.Second)
 	h.send("\x1b[B\r") // ↓ work, enter into it
-	h.waitFor("Browse "+displayPath(filepath.Join(root, "src", "work"))+`\`, 3*time.Second)
+	h.waitFor("Browse "+withSep(displayPath(filepath.Join(root, "src", "work"))), 3*time.Second)
 	h.send("\x1b[D") // ← back up to src, with work highlighted
-	h.waitFor("Browse "+displayPath(filepath.Join(root, "src"))+`\`, 3*time.Second)
+	h.waitFor("Browse "+withSep(displayPath(filepath.Join(root, "src"))), 3*time.Second)
 	h.send("\r") // into work
-	h.waitFor("Browse "+displayPath(filepath.Join(root, "src", "work"))+`\`, 3*time.Second)
+	h.waitFor("Browse "+withSep(displayPath(filepath.Join(root, "src", "work"))), 3*time.Second)
 	h.send("deck\r") // filter, into deckhand-wt
 	wt := filepath.Join(root, "src", "work", "deckhand-wt")
-	h.waitFor("Browse "+displayPath(wt)+`\`, 3*time.Second)
+	h.waitFor("Browse "+withSep(displayPath(wt)), 3*time.Second)
 	h.waitFor(`other\`, 3*time.Second)
 	h.send(".") // pick deckhand-wt
 	h.waitGone("Browse ", 3*time.Second)
