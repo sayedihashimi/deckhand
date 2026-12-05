@@ -21,7 +21,7 @@ const configHeader = `# deckhand config. Written by deckhand's config screen (pr
 `
 
 // reloadConfig reads the config file and applies it: agents, notifications,
-// [open], [list], [pad], [history], [worktree], [cost], [info], [header], [colors] and [[paths.alias]]. Settings that fail to load fall back to their defaults;
+// [open], [list], [pad], [history], [worktree], [cost], [info], [header], [colors], [[paths.alias]] and [paths] roots and zoxide. Settings that fail to load fall back to their defaults;
 // the first error is returned.
 func reloadConfig() error {
 	agents, err := loadAgents()
@@ -48,7 +48,9 @@ func reloadConfig() error {
 	palette = colorsCfg
 	aliases, pathsErr := loadPathsConfig()
 	pathAliases = aliases
-	for _, e := range []error{err, notifyErr, openErr, listErr, padErr, histErr, wtErr, costErr, infoErr, headerErr, colorsErr, pathsErr} {
+	jumpCfg, jumpErr := loadJumpConfig()
+	jumpSettings = jumpCfg
+	for _, e := range []error{err, notifyErr, openErr, listErr, padErr, histErr, wtErr, costErr, infoErr, headerErr, colorsErr, pathsErr, jumpErr} {
 		if e != nil {
 			return e
 		}

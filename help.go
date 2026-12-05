@@ -112,7 +112,10 @@ var helpGroups = []helpGroup{
 	}},
 	{helpDialog, []helpEntry{
 		{keys: "tab ↑↓", desc: "complete, pick a folder", match: []string{"tab", "up", "down"}},
-		{keys: "ctrl+w", desc: "up a level", match: []string{"ctrl+w", "ctrl+backspace", "alt+backspace"}},
+		// ctrl+b, and the folder browser's own keys (browseKey in
+		// browse.go), which it shows itself.
+		{keys: "ctrl+w/b", desc: "up a level; browse", match: []string{"ctrl+w", "ctrl+backspace", "alt+backspace",
+			"ctrl+b", "right", "enter", "left", "backspace", "pgup", "pgdown", "home", "end", ".", "ctrl+enter", "ctrl+j"}},
 		{keys: "shift+tab", desc: "agent row, ←→ to change", match: []string{"shift+tab", "left", "h", "right", "l", "space"}},
 		{keys: "ctrl+t", desc: "worktree on / off", match: []string{"ctrl+t"}},
 		{keys: "enter", desc: "start the session", match: []string{"enter"}},

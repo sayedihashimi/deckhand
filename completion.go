@@ -11,6 +11,14 @@ import (
 type folderSuggestion struct {
 	Path   string
 	Recent bool
+
+	// A fuzzy jump match (jump.go): the path as shown, its source
+	// ("recent", "zoxide", "alias" or "") and the byte offsets in Disp of
+	// the matched letters.
+	Jump  bool
+	Disp  string
+	Tag   string
+	Marks []int
 }
 
 const maxRecentSuggestions = 5

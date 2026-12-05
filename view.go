@@ -741,12 +741,12 @@ func (m *model) renderDialog(w int) []string {
 		fit(" "+label(fieldFolder, "Folder")+"  "+d.dir.View(), w),
 	}
 	if d.field != fieldRepo {
-		out = append(out, m.renderSuggestions(w)...)
+		out = append(out, m.renderDialogPicker(w)...)
 	}
 	if d.showRepo() {
 		out = append(out, "", fit(" "+label(fieldRepo, "Repo  ")+"  "+d.repo.View(), w))
 		if d.field == fieldRepo {
-			out = append(out, m.renderSuggestions(w)...)
+			out = append(out, m.renderDialogPicker(w)...)
 		}
 	}
 	repo := d.gitRepo()
@@ -790,8 +790,12 @@ func (m *model) renderDialog(w int) []string {
 		out = append(out, "", fit(" "+label(fieldGroup, "Group ")+"  "+strings.Join(parts, " ")+hint, w))
 	}
 
-	// Exactly where the session will start.
+	// Exactly where the session will start. While browsing for it, the
+	// folder that . would pick.
 	target := d.target()
+	if d.browse != nil && d.field == fieldFolder {
+		target = d.browse.dir
+	}
 	mark := lipgloss.NewStyle().Foreground(colIdle).Render("✓")
 	if fi, err := os.Stat(target); err != nil || !fi.IsDir() {
 		mark = lipgloss.NewStyle().Foreground(colError).Render("✗ not found")
@@ -807,13 +811,24 @@ func (m *model) renderDialog(w int) []string {
 	if d.useWorktree() {
 		out = append(out, fit(stMuted.Render("   Worktree  in ")+displayPath(worktreeRoot(worktreeSettings, repoRootGuess(repo)))+stMuted.Render(`\<new name>`), w))
 	}
-	out = append(out, "",
-		fit(stMuted.Render("   tab complete · ↑↓ choose · ctrl+w up a level · ctrl+t worktree · shift+tab back · enter start · esc cancel"), w),
-	)
+	hint := "   tab complete · ↑↓ choose · ctrl+b browse · ctrl+w up · ctrl+t worktree · enter start · esc cancel"
+	if d.browse != nil {
+		hint = browseHint
+	}
+	out = append(out, "", fit(stMuted.Render(hint), w))
 	if d.err != "" {
 		out = append(out, "", fit(lipgloss.NewStyle().Foreground(colError).Render("   "+displayPathsIn(d.err)), w))
 	}
 	return out
+}
+
+// renderDialogPicker is what shows under the focused picker: its suggestions,
+// or the folder browser while it's open.
+func (m *model) renderDialogPicker(w int) []string {
+	if m.dialog.browse != nil {
+		return m.renderBrowse(w)
+	}
+	return m.renderSuggestions(w)
 }
 
 // renderSuggestions lists the focused picker's matching folders, indented
@@ -826,6 +841,10 @@ func (m *model) renderSuggestions(w int) []string {
 		out = append(out, fit(stMuted.Render(indent+"no matching folders"), w))
 	}
 	for i, sg := range d.sugg {
+		if sg.Jump {
+			out = append(out, fit(renderJumpRow(indent, sg, i == d.hi, w), w))
+			continue
+		}
 		// Folders in the listed directory show just their name; recent
 		// folders show their full path (with its alias or ~, displayPath).
 		path := filepath.Base(sg.Path) + `\`
