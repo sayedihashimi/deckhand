@@ -324,6 +324,8 @@ The folder box lists matching folders as you type. Recent folders come first, th
 
 When the folder isn't in a git repo, a **Repo** row lets you pick a code repo for the session, and when there's a repo, a **Worktree** line turns on a worktree for it (see [Worktree sessions](#worktree-sessions)).
 
+You can paste a path into the folder or Repo box. Spaces, line breaks and one pair of quotes around it are dropped, so Explorer's **Copy as path** (`"C:\src\my app"`) works, and so does a quoted path typed by hand. A whole path (`C:\…`, `\\server\…`, `~\…` or a path alias) replaces what's in the box, such as the start folder a temporary window fills in. Anything else goes in at the cursor. A paste on the Agent, Worktree or Group row goes to the folder box, as typing does.
+
 The last agent you used is preselected. Sessions are named after their folder (worktree sessions after their branch); press `r` to rename one.
 
 ## The config screen
