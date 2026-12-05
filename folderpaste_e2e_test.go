@@ -17,13 +17,22 @@ import (
 // new-session dialog with the Agent row selected and a few letters already
 // typed in the folder box. The paste goes to the folder box, replaces the
 // letters, loses its quotes, and the session starts in that folder.
+//
+// The folder is on a subst drive (S:\pasted project) to keep the paste
+// short. In win32-input-mode the console sends each pasted character as
+// two key records of about 18 bytes, so a long temporary path (as on CI)
+// takes the paste past the 4096 records Bubble Tea's reader takes in one
+// read. A read that ends inside a record loses a few bytes in
+// ultraviolet's eventScanner.scanEvents, which counts the bytes of the
+// paste markers' records twice. The paste then has a record's tail in it,
+// or loses its end marker and never arrives.
 func TestE2EDialogPastePath(t *testing.T) {
 	exe := buildDeckhand(t)
 	bin := t.TempDir()
 	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "pwsh.exe"), "./testdata/keyapp").CombinedOutput(); err != nil {
 		t.Fatalf("build keyapp: %v\n%s", err, out)
 	}
-	dir := filepath.Join(t.TempDir(), "pasted project")
+	dir := filepath.Join(substDrive(t, t.TempDir()), "pasted project")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
