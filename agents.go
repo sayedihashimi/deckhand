@@ -341,6 +341,16 @@ const sampleConfig = `# deckhand agents: each [[agents]] entry shows up in the n
 # prefix = 'C:\src\notes'
 # name   = "notes"
 
+# A word or two in the new-session dialog's folder box ("shop ui") jumps
+# to a folder anywhere: recent folders, zoxide's (when zoxide is on PATH)
+# and the folders under these roots, scanned in the background to
+# roots_depth levels (1 to 6). zoxide = false leaves zoxide out.
+#
+# [paths]
+# roots       = ['C:\src', '~\work']
+# roots_depth = 2
+# zoxide      = true
+
 # Worktree sessions (the worktree line in the new-session dialog, or W in
 # the list): each gets its own git worktree and branch. root is where the
 # worktrees go; {repo} is the repo's main checkout, and a relative root is

@@ -11,7 +11,7 @@ It runs your normal Windows `claude.exe` (and `codex`, `gemini`, `pwsh`, `cmd`) 
 **Running agents**
 
 - Claude Code, Codex, Gemini CLI, PowerShell, cmd and your own scripts or profile functions, each in a real terminal ([Custom agents](#custom-agents-your-own-scripts-and-profile-functions)).
-- A new session with a folder box that completes as you type (`n`), or another one in the same folder with shift+enter ([New session dialog](#new-session-dialog)).
+- A new session with a folder box that completes as you type and jumps to deep folders from a word or two (`n`), with a folder browser (`ctrl+b`), or another one in the same folder with shift+enter ([New session dialog](#new-session-dialog)).
 - Claude sessions resume after a restart, and every session's last output is kept. `v` shows an exited Claude session's conversation, rendered like Claude shows it ([Resuming](#resuming), [Output after a restart](#output-after-a-restart)).
 - Open more windows while one is running, like Notepad: the first keeps the saved list, the others are temporary (`deckhand --temp`) ([More than one window](#more-than-one-window)).
 - Fork a Claude conversation to try another approach (`f`) ([Forking](#forking)).
@@ -310,17 +310,44 @@ Modified keys that plain terminal input can't express, such as shift+enter (a ne
 
 ### New session dialog
 
-The folder box lists matching folders as you type. Recent folders come first, then the folders in the directory you're typing in. Matching ignores case and also finds letters typed in order (`dnw` finds `dotnet-new-web`). A plain word searches the current folder and your recent folders. The "Start in" line shows exactly which folder will be used.
+The folder box lists matching folders as you type. The "Start in" line shows exactly which folder will be used.
+
+- **A path** (`C:\src\ap`, `..\`, `~\code\`) lists the folders in that directory whose names match what's after the last `\`, after any recent folders there. Matching ignores case and also finds letters typed in order (`dnw` finds `dotnet-new-web`).
+- **A word, or a few** (`api`, `shop ui`, `deck wt`) jumps to a folder anywhere: the words are matched against the whole path, in order, and the last one against the folder's own name first. So `shop ui` finds `C:\src\shop\apps\checkout-ui`, and `api` puts `C:\src\api` before `C:\src\api\docs`. The folders searched are your recent folders, [zoxide](https://github.com/ajeetdsouza/zoxide)'s if it's installed, the folders under `[paths] roots` (see below), the targets of your [path aliases](#path-aliases) and the folders in the current directory. Better matches come first; between equal ones, recent folders, then zoxide's by its score. Each shows its full path (shortened in the middle if it's too long) with the matched letters highlighted. The best match is highlighted, so `enter` starts there, unless what you typed is a folder in the current directory.
+- **ctrl+b** opens a folder browser in the dialog, at the highlighted folder, the typed one or the current directory. It lists only folders.
 
 | Key | Action |
 |---|---|
 | tab | Complete the highlighted (or best) match and list its subfolders |
 | ↑/↓ | Choose from the list (↑ from the top moves to the row above, ↓ past the bottom to the row below) |
+| ctrl+b | Browse folders (keys below) |
 | ctrl+w (or ctrl+backspace) | Up one level |
 | shift+tab | Back a row (to the agent row, then ←/→ to change agent) |
 | ctrl+t | Turn the worktree on or off (when there's a git repo; see [Worktree sessions](#worktree-sessions)) |
 | enter | Start the session (with an empty box: the current folder) |
 | esc | Cancel |
+
+In the folder browser (`ctrl+b`):
+
+| Key | Action |
+|---|---|
+| ↑/↓, PgUp/PgDn, home/end | Move |
+| → or enter | Into the highlighted folder (enter in a folder with no subfolders picks it) |
+| ← or backspace | Up to the parent folder (backspace first deletes the filter) |
+| letters | Filter this folder's subfolders |
+| `.` or ctrl+enter | Pick the folder being shown, and go back to the box with it filled in (`.` only when there's no filter, so it can still be typed in one) |
+| esc | Back to the box, unchanged |
+
+The Repo row has the same suggestions and browser.
+
+**Where the jump looks.** zoxide is used when `zoxide` is on your `PATH`. deckhand runs `zoxide query --list --score` in the background when the dialog opens, and keeps the result for a couple of minutes, so typing never waits for it. To also find folders you've never opened, list the folders you keep code in as roots; they're scanned in the background too, skipping hidden folders, `.git`, `node_modules`, `bin` and `obj`, and keeping up to 5,000 folders:
+
+```toml
+[paths]
+roots       = ['C:\src', '~\work']  # none by default
+roots_depth = 2                     # levels under each root, 1 to 6 (default 2)
+zoxide      = false                 # don't read zoxide's folders (default true)
+```
 
 When the folder isn't in a git repo, a **Repo** row lets you pick a code repo for the session, and when there's a repo, a **Worktree** line turns on a worktree for it (see [Worktree sessions](#worktree-sessions)).
 
