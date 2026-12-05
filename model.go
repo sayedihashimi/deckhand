@@ -182,7 +182,7 @@ func (m *model) openNewDialog(startFolder bool) tea.Cmd {
 		m.dialog.syncRepo()
 	}
 	m.focus = focusDialog
-	return m.dialog.focusCmd()
+	return tea.Batch(m.dialog.focusCmd(), jumpLoadCmd())
 }
 
 // Layout -------------------------------------------------------------------
@@ -595,6 +595,9 @@ func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case focusDialog:
+		if m.dialog.browse != nil { // its own esc and enter
+			return m, m.dialog.update(k)
+		}
 		switch key {
 		case "esc":
 			m.dialog = nil
@@ -1198,9 +1201,10 @@ func toUVKey(k tea.KeyPressMsg) uv.KeyPressEvent {
 // Rows: the agent (←/→ to change) and a folder picker, then, when git is
 // involved, a code repo picker (only when the folder isn't in git) and the
 // worktree line. The pickers list matching folders as you type, recent ones
-// first; tab completes like PowerShell, ↑/↓ choose (↓ past the last one
-// goes to the next row), ctrl+w goes up a level, ctrl+t turns the worktree
-// on or off, enter starts.
+// first, and a bare word jumps to folders anywhere (jump.go); tab completes
+// like PowerShell, ↑/↓ choose (↓ past the last one goes to the next row),
+// ctrl+w goes up a level, ctrl+b browses (browse.go), ctrl+t turns the
+// worktree on or off, enter starts.
 
 const maxFolderSuggestions = 8
 
@@ -1226,7 +1230,12 @@ type newDialog struct {
 	lister   *dirLister
 	sugg     []folderSuggestion // for the focused picker (the folder, unless it's the repo)
 	hi       int                // highlighted suggestion, -1 for none (use what's typed)
+	autoHi   bool               // hi was set to the best jump match, not by ↑/↓
 	err      string
+
+	jump        []jumpCand     // the fuzzy jump's folders (jump.go)
+	jumpVersion int            // the jumpCache.version they're built from
+	browse      *folderBrowser // ctrl+b's folder browser, while it's open
 
 	// The group the session joins: groupNames[groupIdx], where the last
 	// choice is "" ("(no group)"). Empty when there are no groups.
@@ -1275,7 +1284,7 @@ func newNewDialog(agents []Agent, width int, sessions []*Session) *newDialog {
 		}
 	}
 	d.dir.Prompt = ""
-	d.dir.Placeholder = "type a path or a folder name; tab completes"
+	d.dir.Placeholder = "type a path or words from one; tab completes, ctrl+b browses"
 	d.repo.Prompt = ""
 	d.repo.Placeholder = "optional: a git repo this session works on"
 	d.setWidth(width)
@@ -1317,7 +1326,11 @@ func (d *newDialog) focusCmd() tea.Cmd {
 }
 
 func (d *newDialog) refresh() {
-	d.sugg = folderSuggestions(d.input().Value(), d.cwd, d.recents, d.lister.list, maxFolderSuggestions)
+	if v := d.input().Value(); isJumpQuery(v) {
+		d.sugg = jumpSuggestions(v, d.jumpCands(), maxFolderSuggestions)
+	} else {
+		d.sugg = folderSuggestions(v, d.cwd, d.recents, d.lister.list, maxFolderSuggestions)
+	}
 	if d.hi >= len(d.sugg) {
 		d.hi = len(d.sugg) - 1
 	}
@@ -1336,7 +1349,7 @@ func (d *newDialog) repoTarget() string {
 	if d.field == fieldRepo && d.hi >= 0 && d.hi < len(d.sugg) {
 		return d.sugg[d.hi].Path
 	}
-	if strings.TrimSpace(d.repo.Value()) == "" {
+	if cleanPath(d.repo.Value()) == "" {
 		return ""
 	}
 	return resolvePath(d.repo.Value(), d.cwd)
@@ -1444,10 +1457,21 @@ func (d *newDialog) setInput(s string) {
 	d.hi = -1
 	d.err = ""
 	d.refresh()
+	d.pickBest()
 }
 
 func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 	defer d.syncRepo()
+	if _, ok := msg.(jumpLoadedMsg); ok {
+		d.jumpLoaded()
+		return nil
+	}
+	if d.browse != nil {
+		return d.browseUpdate(msg) // a paste goes into the browser's filter
+	}
+	if p, ok := msg.(tea.PasteMsg); ok {
+		return d.paste(p.Content) // folderpaste.go
+	}
 	k, isKey := msg.(tea.KeyPressMsg)
 	if isKey && k.String() == "ctrl+t" {
 		if d.gitRepo() == "" {
@@ -1532,6 +1556,9 @@ func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 		case "ctrl+w", "ctrl+backspace", "alt+backspace":
 			d.setInput(displayInput(parentPath(d.input().Value(), d.cwd)))
 			return nil
+		case "ctrl+b":
+			d.openBrowse()
+			return nil
 		}
 	}
 
@@ -1546,6 +1573,7 @@ func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 		d.hi = -1
 		d.err = ""
 		d.refresh()
+		d.pickBest()
 	}
 	return cmd
 }

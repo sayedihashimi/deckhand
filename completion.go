@@ -11,6 +11,14 @@ import (
 type folderSuggestion struct {
 	Path   string
 	Recent bool
+
+	// A fuzzy jump match (jump.go): the path as shown, its source
+	// ("recent", "zoxide", "alias" or "") and the byte offsets in Disp of
+	// the matched letters.
+	Jump  bool
+	Disp  string
+	Tag   string
+	Marks []int
 }
 
 const maxRecentSuggestions = 5
@@ -129,9 +137,10 @@ func endsWithSep(s string) bool { return strings.HasSuffix(s, `\`) || strings.Ha
 func isDriveRoot(p string) bool { return len(p) <= 3 && len(p) >= 2 && p[1] == ':' }
 
 // resolvePath expands ~ and a path alias ("notes\x", see displayInput) and
-// makes the path absolute relative to cwd.
+// makes the path absolute relative to cwd. Spaces and one pair of quotes
+// around it are dropped (cleanPath), as Explorer's Copy as path adds them.
 func resolvePath(s, cwd string) string {
-	s = strings.TrimSpace(s)
+	s = cleanPath(s)
 	if s == "" {
 		return cwd
 	}

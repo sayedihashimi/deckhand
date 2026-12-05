@@ -168,6 +168,9 @@ func envWith(home, path string) []string {
 	// statusLine command it finds there. Tests that need one append their
 	// own CLAUDE_CONFIG_DIR.
 	env = append(env, "CLAUDE_CONFIG_DIR="+filepath.Join(home, "claude-config"))
+	// Nor the user's zoxide database (the new-session dialog reads it when
+	// zoxide is on PATH): point zoxide at an empty one.
+	env = append(env, "_ZO_DATA_DIR="+filepath.Join(home, "zoxide"))
 	if path != "" {
 		env = append(env, "PATH="+path)
 	}

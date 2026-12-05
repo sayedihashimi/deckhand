@@ -131,6 +131,10 @@ event PreToolUse Bash | go test ./...
 `)
 	notes := filepath.Join(src, "notes")
 	_ = os.MkdirAll(notes, 0o755)
+	// Deep folders for the new-session dialog's fuzzy jump and browser.
+	for _, d := range []string{`shop\apps\checkout-ui`, `shop\apps\account-ui`, `shop\services\orders`} {
+		_ = os.MkdirAll(filepath.Join(src, d), 0o755)
+	}
 	plans, cli, wt := worktreeScene(t, gitExe, src)
 	onGitHub(t, gitExe, cli, "cli")
 
@@ -203,7 +207,7 @@ event PreToolUse Bash | go test ./...
 	// alias: the scene's folders show as src\api and so on, not as the
 	// temporary folder.
 	cfg := filepath.Join(home, "config.toml")
-	_ = os.WriteFile(cfg, []byte("[[paths.alias]]\nprefix = '"+src+"'\nname = 'src'\n\n"+`[[agents]]
+	_ = os.WriteFile(cfg, []byte("[paths]\nroots = ['"+src+"']\nroots_depth = 3\nzoxide = false\n\n[[paths.alias]]\nprefix = '"+src+"'\nname = 'src'\n\n"+`[[agents]]
 name   = "review"
 pwsh   = "Start-Review"
 type   = "claude"
@@ -364,8 +368,35 @@ editor = 'code "{dir}"'
 	h.send("\x1b")
 	h.waitGone("filter: inactive", 3*time.Second)
 
+	// n: the new-session dialog's fuzzy jump, two words finding deep
+	// folders under [paths] roots with the matched letters highlighted,
+	// then ctrl+b's folder browser, two levels down from src.
+	h.send("n")
+	h.waitFor("Start in", 5*time.Second)
+	h.send("shop ui")
+	h.waitFor(`src\shop\apps\checkout-ui`, 5*time.Second)
+	h.waitFor(`Start in  src\shop\apps\account-ui  ✓`, 3*time.Second)
+	time.Sleep(300 * time.Millisecond)
+	jumpShot := screenFromEmulator(h.emu)
+	t.Logf("fuzzy jump:\n%s", h.screen())
+	h.send("\x1b[A") // ↑: back to what's typed, so ctrl+b starts in src
+	h.send("\x02")
+	h.waitFor(`Browse src\`, 3*time.Second)
+	h.send("sh\x1b[C") // filter, then → into shop
+	h.waitFor(`Browse src\shop\`, 3*time.Second)
+	h.send("\r")
+	h.waitFor(`Browse src\shop\apps\`, 3*time.Second)
+	h.waitFor(`checkout-ui\`, 3*time.Second)
+	time.Sleep(300 * time.Millisecond)
+	browseShot := screenFromEmulator(h.emu)
+	t.Logf("folder browser:\n%s", h.screen())
+	h.send("\x1b") // closes the browser
+	h.waitGone("Browse ", 3*time.Second)
+	h.send("\x1b") // and the dialog
+	h.waitGone("Start in", 3*time.Second)
+
 	// One image: the scene, the restored output, the long reply, the config screen, the
-	// help opened from it, the diff preview, the folder picker, the color picker, the right-click menu, the drag and the state filter, with a blank row between
+	// help opened from it, the diff preview, the folder picker, the color picker, the right-click menu, the drag, the state filter, the new-session dialog's fuzzy jump and folder browser, with a blank row between
 	// them.
 	blank := make([]termshot.Cell, len(scene[0]))
 	for i := range blank {
@@ -381,6 +412,8 @@ editor = 'code "{dir}"'
 	both = append(append(both, blank), menuShot...)
 	both = append(append(both, blank), dragShot...)
 	both = append(append(both, blank), stateShot...)
+	both = append(append(both, blank), jumpShot...)
+	both = append(append(both, blank), browseShot...)
 	both = append(append(both, blank), replyScene(t, exe, path)...)
 	both = append(append(both, blank), padScene(t, exe, path)...)
 	both = append(append(both, blank), convScene(t, exe, path)...)
