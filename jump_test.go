@@ -304,6 +304,8 @@ func TestDialogBrowse(t *testing.T) {
 	key := func(s string) {
 		var k tea.KeyPressMsg
 		switch s {
+		case "home":
+			k = tea.KeyPressMsg{Code: tea.KeyHome}
 		case "down":
 			k = tea.KeyPressMsg{Code: tea.KeyDown}
 		case "right":
@@ -325,7 +327,7 @@ func TestDialogBrowse(t *testing.T) {
 	}
 	typeInto(d, "zz")
 	key("ctrl+b")
-	if d.browse == nil || d.browse.dir != root || !slices.Equal(d.browse.shown(), []string{"api", "web"}) {
+	if d.browse == nil || d.browse.dir != root || !slices.Equal(d.browse.shown(), []string{"..", "api", "web"}) || d.browse.hi != 1 {
 		t.Fatalf("browse: %+v", d.browse)
 	}
 	// esc leaves the box as it was.
@@ -347,6 +349,13 @@ func TestDialogBrowse(t *testing.T) {
 	key("left")
 	if d.browse.dir != root || d.browse.highlighted() != web {
 		t.Fatalf("up: %q %q", d.browse.dir, d.browse.highlighted())
+	}
+	// The .. row at the top goes up too, with the folder we left highlighted.
+	key("enter") // into web
+	key("home")  // ..
+	key("enter")
+	if d.browse.dir != root || d.browse.highlighted() != web {
+		t.Fatalf("..: %q %q", d.browse.dir, d.browse.highlighted())
 	}
 	key("enter") // into web
 	key("enter") // into client, which has no folders

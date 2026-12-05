@@ -333,7 +333,7 @@ In the folder browser (`ctrl+b`):
 |---|---|
 | ↑/↓, PgUp/PgDn, home/end | Move |
 | → or enter | Into the highlighted folder (enter in a folder with no subfolders picks it) |
-| ← or backspace | Up to the parent folder (backspace first deletes the filter) |
+| ← or backspace, or `..` | Up to the parent folder (backspace first deletes the filter). `..` is the top row, except at a drive root or while filtering |
 | letters | Filter this folder's subfolders |
 | `.` or ctrl+enter | Pick the folder being shown, and go back to the box with it filled in (`.` only when there's no filter, so it can still be typed in one) |
 | esc | Back to the box, unchanged |

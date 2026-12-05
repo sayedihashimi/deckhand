@@ -12,11 +12,14 @@ import (
 // The folder browser: ctrl+b in a folder box of the new-session dialog
 // lists the folders (only folders) in one directory, starting at the typed
 // path or the current directory. ↑/↓ move, → or enter goes into the
-// highlighted folder, ← or backspace goes up, typing filters the list,
+// highlighted folder, ← or backspace (or the .. row at the top) goes up,
+// typing filters the list,
 // . (with no filter) or ctrl+enter picks the directory being shown, and
 // esc goes back to the box with its text unchanged.
 
 const browseRows = 8 // folders shown at a time
+
+const parentRow = ".." // the first row, unless at a drive root or filtering
 
 type folderBrowser struct {
 	dir    string
@@ -45,18 +48,29 @@ func (b *folderBrowser) enter(dir, sel string) {
 	}
 	sort.SliceStable(b.names, func(i, j int) bool { return strings.ToLower(b.names[i]) < strings.ToLower(b.names[j]) })
 	b.hi, b.top = 0, 0
-	for i, n := range b.names {
-		if sel != "" && strings.EqualFold(n, sel) {
+	if b.hasParent() && len(b.names) > 0 {
+		b.hi = 1 // the first folder, not ..
+	}
+	for i, n := range b.shown() {
+		if sel != "" && n != parentRow && strings.EqualFold(n, sel) {
 			b.hi = i
 		}
 	}
 	b.scroll()
 }
 
+// hasParent is whether dir has a folder above it (it isn't a drive root).
+func (b *folderBrowser) hasParent() bool {
+	return filepath.Dir(b.dir) != b.dir
+}
+
 // shown is the folders that match the filter: prefix matches first, then
 // substrings, then letters in order (matchScore), each by name.
 func (b *folderBrowser) shown() []string {
 	if b.filter == "" {
+		if b.hasParent() {
+			return append([]string{parentRow}, b.names...)
+		}
 		return b.names
 	}
 	type scored struct {
@@ -112,6 +126,9 @@ func (b *folderBrowser) highlighted() string {
 	s := b.shown()
 	if b.hi < 0 || b.hi >= len(s) {
 		return ""
+	}
+	if s[b.hi] == parentRow {
+		return filepath.Dir(b.dir)
 	}
 	return filepath.Join(b.dir, s[b.hi])
 }
@@ -179,10 +196,13 @@ func (d *newDialog) browseKey(k tea.KeyPressMsg) tea.Cmd {
 	case "end":
 		b.move(len(b.names))
 	case "right", "enter":
-		if p := b.highlighted(); p != "" {
-			b.enter(p, "")
-		} else if k.String() == "enter" && len(b.names) == 0 {
+		if k.String() == "enter" && len(b.names) == 0 && b.filter == "" {
 			return pick(b.dir) // nothing inside: enter takes this one
+		}
+		if s := b.shown(); b.hi < len(s) && s[b.hi] == parentRow {
+			b.up()
+		} else if p := b.highlighted(); p != "" {
+			b.enter(p, "")
 		}
 	case "left":
 		b.up()
@@ -218,7 +238,7 @@ func (m *model) renderBrowse(w int) []string {
 	}
 	out := []string{fit(head, w)}
 	shown := b.shown()
-	if len(shown) == 0 {
+	if len(b.names) == 0 || len(shown) == 0 {
 		msg := "no folders here: . or enter picks this one"
 		if b.filter != "" {
 			msg = "no matching folders"
@@ -228,6 +248,9 @@ func (m *model) renderBrowse(w int) []string {
 	end := min(len(shown), b.top+browseRows)
 	for i := b.top; i < end; i++ {
 		name := shown[i] + `\`
+		if shown[i] == parentRow {
+			name = parentRow + stMuted.Render("  up to "+displayPath(withSep(filepath.Dir(b.dir))))
+		}
 		line := indent + "  " + name
 		style := lipgloss.NewStyle()
 		if i == b.hi {
@@ -246,4 +269,4 @@ func (m *model) renderBrowse(w int) []string {
 	return out
 }
 
-const browseHint = "   ↑↓ choose · → or enter open · ← up · type to filter · . pick this folder · esc back"
+const browseHint = "   ↑↓ choose · → or enter open · ← or .. up · type to filter · . pick this folder · esc back"
