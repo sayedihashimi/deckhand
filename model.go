@@ -1349,7 +1349,7 @@ func (d *newDialog) repoTarget() string {
 	if d.field == fieldRepo && d.hi >= 0 && d.hi < len(d.sugg) {
 		return d.sugg[d.hi].Path
 	}
-	if strings.TrimSpace(d.repo.Value()) == "" {
+	if cleanPath(d.repo.Value()) == "" {
 		return ""
 	}
 	return resolvePath(d.repo.Value(), d.cwd)
@@ -1467,7 +1467,10 @@ func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	if d.browse != nil {
-		return d.browseUpdate(msg)
+		return d.browseUpdate(msg) // a paste goes into the browser's filter
+	}
+	if p, ok := msg.(tea.PasteMsg); ok {
+		return d.paste(p.Content) // folderpaste.go
 	}
 	k, isKey := msg.(tea.KeyPressMsg)
 	if isKey && k.String() == "ctrl+t" {
