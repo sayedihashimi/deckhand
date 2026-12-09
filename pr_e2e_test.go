@@ -61,7 +61,7 @@ func TestE2EPullRequest(t *testing.T) {
 	h.waitFor("Worktree", 5*time.Second)
 	h.send("\x14") // ctrl+t
 	h.waitFor("a new branch and folder for", 3*time.Second)
-	h.send("\r")
+	h.send(shiftEnter)
 	waitLaunches(t, h, log, 1)
 	h.waitFor("argsapp done", 10*time.Second)
 	h.send("\x11")
@@ -128,7 +128,7 @@ func TestE2EPullRequest(t *testing.T) {
 	h.send("n")
 	h.waitFor("Worktree", 5*time.Second)
 	h.waitFor("same folder, no new branch", 3*time.Second) // the worktree is off
-	h.send("\r")
+	h.send(shiftEnter)
 	waitLaunches(t, h, log, 2)
 	h.send("\x11")
 	h.waitFor("api", 5*time.Second)

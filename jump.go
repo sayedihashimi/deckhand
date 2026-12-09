@@ -542,7 +542,8 @@ func (d *newDialog) jumpCands() []jumpCand {
 }
 
 // pickBest highlights the best match for typed words that aren't a folder
-// themselves, so enter starts there ("deck wt", enter).
+// themselves, so enter takes it ("deck wt", enter) and shift+enter starts
+// there.
 func (d *newDialog) pickBest() {
 	d.autoHi = false
 	v := d.input().Value()

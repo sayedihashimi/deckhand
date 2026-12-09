@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -288,92 +287,6 @@ func TestDialogJumpPicksBest(t *testing.T) {
 	d.update(jumpLoadedMsg{})
 	if d.hi != 0 || d.target() != `Q:\src\gadget` {
 		t.Fatalf("after load: hi %d, target %q", d.hi, d.target())
-	}
-}
-
-func TestDialogBrowse(t *testing.T) {
-	root := t.TempDir()
-	for _, p := range []string{`api`, `web\client`, `web\server`, `.git`} {
-		if err := os.MkdirAll(filepath.Join(root, p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	web := filepath.Join(root, "web")
-	d := testDialog(root, nil, nil)
-	d.dir.Focus()
-	key := func(s string) {
-		var k tea.KeyPressMsg
-		switch s {
-		case "home":
-			k = tea.KeyPressMsg{Code: tea.KeyHome}
-		case "down":
-			k = tea.KeyPressMsg{Code: tea.KeyDown}
-		case "right":
-			k = tea.KeyPressMsg{Code: tea.KeyRight}
-		case "left":
-			k = tea.KeyPressMsg{Code: tea.KeyLeft}
-		case "enter":
-			k = tea.KeyPressMsg{Code: tea.KeyEnter}
-		case "esc":
-			k = tea.KeyPressMsg{Code: tea.KeyEscape}
-		case "backspace":
-			k = tea.KeyPressMsg{Code: tea.KeyBackspace}
-		case "ctrl+b":
-			k = tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl}
-		default:
-			k = tea.KeyPressMsg{Code: rune(s[0]), Text: s}
-		}
-		d.update(k)
-	}
-	typeInto(d, "zz")
-	key("ctrl+b")
-	if d.browse == nil || d.browse.dir != root || !slices.Equal(d.browse.shown(), []string{"..", "api", "web"}) || d.browse.hi != 1 {
-		t.Fatalf("browse: %+v", d.browse)
-	}
-	// esc leaves the box as it was.
-	key("esc")
-	if d.browse != nil || d.dir.Value() != "zz" {
-		t.Fatalf("esc: %+v %q", d.browse, d.dir.Value())
-	}
-	key("ctrl+b")
-	key("down")  // web
-	key("right") // into web
-	if d.browse.dir != web {
-		t.Fatalf("dir %q", d.browse.dir)
-	}
-	key("s") // filter: server
-	if !slices.Equal(d.browse.shown(), []string{"server"}) {
-		t.Fatalf("filter: %v", d.browse.shown())
-	}
-	key("backspace") // clears the filter, then goes up
-	key("left")
-	if d.browse.dir != root || d.browse.highlighted() != web {
-		t.Fatalf("up: %q %q", d.browse.dir, d.browse.highlighted())
-	}
-	// The .. row at the top goes up too, with the folder we left highlighted.
-	key("enter") // into web
-	key("home")  // ..
-	key("enter")
-	if d.browse.dir != root || d.browse.highlighted() != web {
-		t.Fatalf("..: %q %q", d.browse.dir, d.browse.highlighted())
-	}
-	key("enter") // into web
-	key("enter") // into client, which has no folders
-	key(".")     // pick it
-	if d.browse != nil || d.target() != filepath.Join(web, "client") {
-		t.Fatalf("picked %q, target %q", d.dir.Value(), d.target())
-	}
-	// Starting at a typed path: the folder it's in.
-	d.setInput(displayInput(filepath.Join(web, "cl")))
-	key("ctrl+b")
-	if d.browse.dir != web {
-		t.Fatalf("start %q", d.browse.dir)
-	}
-	// enter on a folder with nothing inside picks it.
-	key("enter") // into client
-	key("enter")
-	if d.browse != nil || d.target() != filepath.Join(web, "client") {
-		t.Fatalf("enter in an empty folder: %q", d.target())
 	}
 }
 

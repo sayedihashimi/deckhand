@@ -46,9 +46,9 @@ func TestE2EIdleTitle(t *testing.T) {
 	h := startHarnessSize(t, exe, envWith(home, path), t.TempDir(), 220, 40)
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	h.send(dir)
-	h.send("\r")
+	h.send(shiftEnter)
 	h.waitFor("probe done", 20*time.Second)
 	time.Sleep(500 * time.Millisecond)
 

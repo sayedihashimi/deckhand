@@ -192,7 +192,7 @@ func TestE2EShell(t *testing.T) {
 	h.send("n")
 	h.waitFor("New session", 5*time.Second)
 	h.waitFor("pwsh", 2*time.Second)
-	h.send("\r") // empty folder box: start in the current folder
+	h.send(shiftEnter) // empty folder box: start in the current folder
 	h.waitFor("PS ", 15*time.Second)
 
 	// Rename it.
@@ -246,9 +246,10 @@ func TestE2EFolderPicker(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
-	// Empty box lists the current folder's subfolders.
-	h.waitFor(`zeta\`, 3*time.Second)
+	h.waitFor("start now", 5*time.Second)
+	// An empty box lists recent folders and places (~ at least).
+	h.waitFor("places", 3*time.Second)
+	h.waitFor(`~\`, 3*time.Second)
 
 	h.send("alp")
 	h.waitFor(`alps\`, 3*time.Second)
@@ -261,8 +262,14 @@ func TestE2EFolderPicker(t *testing.T) {
 	t.Logf("picker after tab:\n%s", h.screen())
 	h.send("\x17") // ctrl+w: back up to the root
 	h.waitFor(`zeta\`, 3*time.Second)
-	h.send("\x1b[B\x1b[B\x1b[B") // ↓↓↓: alpha, alps, zeta
-	h.waitFor("Start in  "+displayPath(filepath.Join(root, "zeta")), 3*time.Second)
+	h.send("\x1b[B\x1b[B\x1b[B\x1b[B") // ↓↓↓↓: this folder, alpha, alps, zeta
+	h.waitFor("pwsh in "+displayPath(filepath.Join(root, "zeta")), 3*time.Second)
+	// enter all the way down: Folder (a new folder, so on to Repo), Repo
+	// (empty; Worktree doesn't apply), then Start.
+	h.send("\r")
+	h.waitFor("› Repo", 3*time.Second)
+	h.send("\r")
+	h.waitFor("› [Start]", 3*time.Second)
 	h.send("\r")
 	h.waitFor("PS ", 15*time.Second)
 	h.waitFor("zeta  pwsh", 3*time.Second) // header: name and agent
@@ -297,8 +304,8 @@ func TestE2EScroll(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.send("\r")
+	h.waitFor("start now", 5*time.Second)
+	h.send(shiftEnter)
 	h.waitFor("PS ", 15*time.Second)
 	h.send(`1..300 | % { "line-$_" }` + "\r")
 	h.waitFor("line-300", 10*time.Second)
@@ -357,8 +364,8 @@ func TestE2EMouseForwarding(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.send("\r")
+	h.waitFor("start now", 5*time.Second)
+	h.send(shiftEnter)
 	h.waitFor("mouseapp ready", 10*time.Second)
 
 	// Terminal starts at screen column 33 (sidebar 32 + separator) and row 1.
@@ -393,8 +400,8 @@ func TestE2EShiftEnter(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.send("\r")
+	h.waitFor("start now", 5*time.Second)
+	h.send(shiftEnter)
 	h.waitFor("keyapp ready", 10*time.Second)
 
 	const shift, ctrl = 0x10, 0x08               // SHIFT_PRESSED, LEFT_CTRL_PRESSED
@@ -459,7 +466,7 @@ resume = "claude --resume {id}"
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
 	h.waitFor("wrap", 5*time.Second) // custom agent listed (and selected) first
-	h.send("\r")
+	h.send(shiftEnter)
 	h.waitFor("argsapp done", 20*time.Second)
 	s := h.screen()
 	for _, want := range []string{"arg: [--settings]", "arg: [--session-id]", "arg: [hello world]", "arg: [--name]"} {
@@ -502,13 +509,13 @@ func TestE2ECustomClaudeAgent(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	// Select the agent: move to the agent row and step right until it's chosen.
 	h.send("\x1b[Z") // shift+tab
 	for i := 0; i < 10 && !strings.Contains(h.screen(), "Agent    "+agent+" "); i++ {
 		h.send("\x1b[C")
 	}
-	h.send("\x1b[B\r") // back to the folder box, start in the current folder
+	h.send(shiftEnter) // start now, in the current folder
 	if h.waitForAny(90*time.Second, "trust this folder", agent+" · ready") == "trust this folder" {
 		time.Sleep(2 * time.Second)
 		h.send("\x1b[B")
@@ -541,7 +548,7 @@ func TestE2EClaude(t *testing.T) {
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
 	h.waitFor("New session", 5*time.Second)
-	h.send("\r") // current folder
+	h.send(shiftEnter) // current folder
 
 	// Claude may ask whether to trust the folder first.
 	// The default choice is "No, exit", so move down to "Yes" first.
@@ -618,9 +625,9 @@ func TestE2ENotifyInfoFilter(t *testing.T) {
 
 	h.waitFor("zeta", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	h.send(repo)
-	h.send("\r")
+	h.send(shiftEnter)
 	h.waitFor("hookapp done", 20*time.Second)
 	h.send(keyF5) // back to the list
 
@@ -894,8 +901,8 @@ func TestE2EHelp(t *testing.T) {
 	h.waitFor("No sessions yet", 2*time.Second)
 
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.send("\r")
+	h.waitFor("start now", 5*time.Second)
+	h.send(shiftEnter)
 	h.waitFor("PS ", 15*time.Second)
 
 	// ? is typed text inside a session.
@@ -983,7 +990,7 @@ func TestE2EToggleList(t *testing.T) {
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
 	h.waitFor("pwsh", 5*time.Second)
-	h.send("\r")
+	h.send(shiftEnter)
 	h.waitFor("PS ", 15*time.Second)
 	time.Sleep(time.Second) // let the prompt settle so no keys are lost
 	h.send("mode con\r")

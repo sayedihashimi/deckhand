@@ -122,11 +122,11 @@ func TestE2EWorktreeSession(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	h.waitFor("Worktree", 3*time.Second) // the folder is in git
 	h.send("\x14")                       // ctrl+t
 	h.waitFor("a new branch and folder for", 3*time.Second)
-	h.send("\r")
+	h.send(shiftEnter)
 	first := waitLaunches(t, h, log, 1)[0]
 	h.waitFor("argsapp done", 10*time.Second)
 
@@ -238,18 +238,16 @@ resume = "claude --resume {id}"
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.waitFor("Repo", 3*time.Second) // the folder isn't git: a code repo row
-	if strings.Contains(h.screen(), "Worktree ") {
-		t.Fatalf("no worktree line before there's a repo:\n%s", h.screen())
-	}
-	h.send("\x1b[B") // ↓ (no suggestions) to the repo row
+	h.waitFor("start now", 5*time.Second)
+	// The folder isn't git: no worktree until there's a code repo.
+	h.waitFor("Worktree  — needs a git folder or a code repo", 3*time.Second)
+	h.send("\r") // the folder is new: on to Repo
+	h.waitFor("› Repo", 3*time.Second)
 	h.send(clone)
-	h.waitFor("Code repo", 3*time.Second)
-	h.waitFor("Worktree", 3*time.Second)
-	h.send("\x14") // ctrl+t
+	h.waitFor("Worktree   on   off", 3*time.Second) // the repo is git (CI's long temp path cuts off the Start row)
+	h.send("\x14")                                  // ctrl+t
 	h.waitFor("a new branch and folder for api", 3*time.Second)
-	h.send("\r")
+	h.send(shiftEnter)
 	first := waitLaunches(t, h, log, 1)[0]
 	h.waitFor("argsapp done", 10*time.Second)
 
@@ -299,10 +297,9 @@ resume = "claude --resume {id}"
 	// The code repo is remembered for the notes folder. Start a session
 	// on it without a worktree: Claude gets the repo itself.
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.waitFor("Code repo "+displayPath(clone), 3*time.Second)
-	h.waitFor("same folder, no new branch", 3*time.Second) // the worktree is off
-	h.send("\r")
+	h.waitFor("start now", 5*time.Second)
+	h.waitFor("same folder, no new branch", 3*time.Second) // the remembered repo applies; the worktree is off
+	h.send(shiftEnter)
 	codeOnly := func(l argsLaunch, what string) {
 		t.Helper()
 		if !sameDir(l.Cwd, notes) {

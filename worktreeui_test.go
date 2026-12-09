@@ -151,7 +151,7 @@ func TestDialogCodeRepo(t *testing.T) {
 
 	d := newNewDialog([]Agent{{Name: "claude"}}, 100, nil)
 	d.setInput(api)
-	if !d.folderIsGit() || d.showRepo() || d.gitRepo() != api || !slices.Contains(d.fields(), fieldWorktree) {
+	if !d.folderIsGit() || d.applies(fieldRepo) || d.gitRepo() != api || !d.applies(fieldWorktree) {
 		t.Fatalf("git folder: fields %v", d.fields())
 	}
 	ctrlT := tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl}
@@ -163,28 +163,26 @@ func TestDialogCodeRepo(t *testing.T) {
 		t.Error("ctrl+t should turn the worktree on")
 	}
 
-	// A notes folder: the repo row shows, filled in with the repo last used there.
+	// A notes folder: the repo row applies, filled in with the repo last used there.
 	d.setInput(notes)
 	d.update(tea.KeyPressMsg{Code: tea.KeyEnd})
-	if d.folderIsGit() || !d.showRepo() || d.repo.Value() != displayInput(api) || d.gitRepo() != api || !d.useWorktree() {
+	if d.folderIsGit() || !d.applies(fieldRepo) || d.repo.Value() != displayInput(api) || d.gitRepo() != api || !d.useWorktree() {
 		t.Fatalf("notes folder: repo %q, git %q, fields %v", d.repo.Value(), d.gitRepo(), d.fields())
 	}
-	// ↓ past the suggestions goes to the repo row, then the worktree row.
-	for range maxFolderSuggestions + 1 {
-		d.update(tea.KeyPressMsg{Code: tea.KeyDown})
-		if d.field != fieldFolder {
-			break
-		}
+	// enter: the repo was filled in from last time, so nothing below
+	// needs attention and it jumps to Start. shift+tab goes back up.
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	d.update(enter)
+	if d.field != fieldStart {
+		t.Fatalf("field %d, want Start", d.field)
 	}
+	d.update(shiftTab)
+	d.update(shiftTab)
 	if d.field != fieldRepo {
 		t.Fatalf("field %d, want the repo row", d.field)
 	}
-	for range maxFolderSuggestions + 1 {
-		d.update(tea.KeyPressMsg{Code: tea.KeyDown})
-		if d.field != fieldRepo {
-			break
-		}
-	}
+	d.update(enter)
 	if d.field != fieldWorktree {
 		t.Fatalf("field %d, want the worktree row", d.field)
 	}
@@ -199,7 +197,7 @@ func TestDialogCodeRepo(t *testing.T) {
 	// Not a repo: no worktree line, and ctrl+t says why.
 	d.setField(fieldRepo)
 	d.setInput(notes)
-	if d.gitRepo() != "" || slices.Contains(d.fields(), fieldWorktree) {
+	if d.gitRepo() != "" || d.applies(fieldWorktree) || !slices.Contains(d.fields(), fieldWorktree) {
 		t.Errorf("repo that isn't git: fields %v", d.fields())
 	}
 	d.update(ctrlT)
@@ -221,8 +219,8 @@ func TestDialogRendersWorktreeRows(t *testing.T) {
 	m.dialog.setField(fieldRepo)
 	m.dialog.setInput(api)
 	m.dialog.worktree = true
-	screen := ansi.Strip(strings.Join(m.renderDialog(120), "\n"))
-	for _, want := range []string{"Repo", "Worktree", "a new branch and folder for api", "Code repo " + displayPath(api), "Worktree  in " + displayPath(api) + "-wt"} {
+	screen := ansi.Strip(strings.Join(m.renderDialog(300), "\n"))
+	for _, want := range []string{"Repo", "Worktree", "a new branch and folder for api in " + displayPath(api) + `-wt\<new name>`, "claude in " + displayPath(notes) + ", worktree of api"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("missing %q:\n%s", want, screen)
 		}

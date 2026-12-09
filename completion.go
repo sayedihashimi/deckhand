@@ -11,6 +11,8 @@ import (
 type folderSuggestion struct {
 	Path   string
 	Recent bool
+	Place  string // a place's name (an alias, or ~), in an empty box's list (browse.go)
+	This   bool   // "this folder": the listed folder itself (browse.go)
 
 	// A fuzzy jump match (jump.go): the path as shown, its source
 	// ("recent", "zoxide", "alias" or "") and the byte offsets in Disp of

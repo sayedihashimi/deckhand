@@ -44,8 +44,10 @@ func TestE2EPathAliases(t *testing.T) {
 	noPrefix("the list")
 
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.waitFor(`src\api  recent`, 3*time.Second)
+	h.waitFor("start now", 5*time.Second)
+	h.waitFor("recent", 3*time.Second)
+	h.waitFor(`src\api`, 3*time.Second)
+	h.waitFor("places", 3*time.Second) // src\ and ~\, by name only
 	noPrefix("the dialog")
 
 	// An alias with a \ is a path: it lists that folder, and tab fills in
@@ -53,10 +55,10 @@ func TestE2EPathAliases(t *testing.T) {
 	h.send(`src\no`)
 	h.waitFor(`notes\`, 3*time.Second)
 	h.send("\t")
-	h.waitFor(`Start in  src\notes  ✓`, 3*time.Second)
+	h.waitFor(` in src\notes`, 3*time.Second) // the Start row
 	noPrefix("the dialog after tab")
 	h.send("\x1b")
-	h.waitGone("Start in", 3*time.Second)
+	h.waitGone("start now", 3*time.Second)
 	h.send("q")
 	h.waitExit(10 * time.Second)
 }

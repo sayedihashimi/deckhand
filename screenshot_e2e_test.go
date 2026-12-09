@@ -131,7 +131,7 @@ event PreToolUse Bash | go test ./...
 `)
 	notes := filepath.Join(src, "notes")
 	_ = os.MkdirAll(notes, 0o755)
-	// Deep folders for the new-session dialog's fuzzy jump and browser.
+	// Deep folders for the new-session dialog's fuzzy jump and browsing.
 	for _, d := range []string{`shop\apps\checkout-ui`, `shop\apps\account-ui`, `shop\services\orders`} {
 		_ = os.MkdirAll(filepath.Join(src, d), 0o755)
 	}
@@ -370,33 +370,32 @@ editor = 'code "{dir}"'
 
 	// n: the new-session dialog's fuzzy jump, two words finding deep
 	// folders under [paths] roots with the matched letters highlighted,
-	// then ctrl+b's folder browser, two levels down from src.
+	// then browsing inside the list, two levels down from src: ctrl+b
+	// lists src, a filter, then → into shop and into apps.
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	h.send("shop ui")
 	h.waitFor(`src\shop\apps\checkout-ui`, 5*time.Second)
-	h.waitFor(`Start in  src\shop\apps\account-ui  ✓`, 3*time.Second)
+	h.waitFor(` in src\shop\apps\account-ui`, 3*time.Second)
 	time.Sleep(300 * time.Millisecond)
 	jumpShot := screenFromEmulator(h.emu)
 	t.Logf("fuzzy jump:\n%s", h.screen())
-	h.send("\x1b[A") // ↑: back to what's typed, so ctrl+b starts in src
+	h.send("\x1b[A") // ↑: back to what's typed, so ctrl+b lists src
 	h.send("\x02")
-	h.waitFor(`Browse src\`, 3*time.Second)
-	h.send("sh\x1b[C") // filter, then → into shop
-	h.waitFor(`Browse src\shop\`, 3*time.Second)
-	h.send("\r")
-	h.waitFor(`Browse src\shop\apps\`, 3*time.Second)
+	h.waitFor("▸ this folder", 3*time.Second)
+	h.send("sh\x1b[B\x1b[C") // filter, then ↓ shop and → into it
+	h.waitFor(`services\`, 3*time.Second)
+	h.send("\x1b[B\x1b[C") // ↓ apps, → into it
 	h.waitFor(`checkout-ui\`, 3*time.Second)
+	h.waitFor(` in src\shop\apps`, 3*time.Second)
 	time.Sleep(300 * time.Millisecond)
 	browseShot := screenFromEmulator(h.emu)
-	t.Logf("folder browser:\n%s", h.screen())
-	h.send("\x1b") // closes the browser
-	h.waitGone("Browse ", 3*time.Second)
-	h.send("\x1b") // and the dialog
-	h.waitGone("Start in", 3*time.Second)
+	t.Logf("browsing in the list:\n%s", h.screen())
+	h.send("\x1b") // closes the dialog
+	h.waitGone("New session", 3*time.Second)
 
 	// One image: the scene, the restored output, the long reply, the config screen, the
-	// help opened from it, the diff preview, the folder picker, the color picker, the right-click menu, the drag, the state filter, the new-session dialog's fuzzy jump and folder browser, with a blank row between
+	// help opened from it, the diff preview, the folder picker, the color picker, the right-click menu, the drag, the state filter, the new-session dialog's fuzzy jump and browsing in its list, with a blank row between
 	// them.
 	blank := make([]termshot.Cell, len(scene[0]))
 	for i := range blank {

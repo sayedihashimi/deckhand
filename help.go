@@ -111,15 +111,14 @@ var helpGroups = []helpGroup{
 		{keys: "shift+drag", desc: "select text"},
 	}},
 	{helpDialog, []helpEntry{
-		{keys: "tab ↑↓", desc: "complete, pick a folder", match: []string{"tab", "up", "down"}},
-		// ctrl+b, and the folder browser's own keys (browseKey in
-		// browse.go), which it shows itself.
-		{keys: "ctrl+w/b", desc: "up a level; browse", match: []string{"ctrl+w", "ctrl+backspace", "alt+backspace",
-			"ctrl+b", "right", "enter", "left", "backspace", "pgup", "pgdown", "home", "end", ".", "ctrl+enter", "ctrl+j"}},
-		{keys: "shift+tab", desc: "agent row, ←→ to change", match: []string{"shift+tab", "left", "h", "right", "l", "space"}},
-		{keys: "ctrl+t", desc: "worktree on / off", match: []string{"ctrl+t"}},
-		{keys: "enter", desc: "start the session", match: []string{"enter"}},
-		{keys: "esc", desc: "cancel", match: []string{"esc"}},
+		// The same keys on every row (newDialog.update in model.go,
+		// browse.go); shift+enter and its stand-ins are in handleKey.
+		{keys: "shift+enter", desc: "start now, any row", match: []string{"shift+enter", "alt+enter", "ctrl+enter", "ctrl+j"}},
+		{keys: "enter", desc: "take it, next row", match: []string{"enter"}},
+		{keys: "⇧tab ↑↓", desc: "back a row; the list", match: []string{"shift+tab", "up", "down"}},
+		{keys: "tab → ←", desc: "complete; into; up", match: []string{"tab", "right", "left", "h", "l", "space", "ctrl+b"}},
+		{keys: "ctrl+p/w", desc: "places; up a level", match: []string{"ctrl+p", "ctrl+w", "ctrl+backspace", "alt+backspace"}},
+		{keys: "ctrl+t esc", desc: "worktree; cancel", match: []string{"ctrl+t", "esc"}},
 	}},
 	// configKey, then the agent form (formKey) and the profile picker
 	// (pickerKey). Hints with no when are the screen's own footer.

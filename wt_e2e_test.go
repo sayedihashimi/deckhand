@@ -120,8 +120,8 @@ func TestE2EWTScroll(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.wtType("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.wtKey(vkReturn, '\r', 0)
+	h.waitFor("start now", 5*time.Second)
+	h.wtKey(vkReturn, '\r', wtShift) // shift+enter: start now
 	h.waitFor("PS ", 15*time.Second)
 	h.wtType(`1..300 | % { "line-$_" }`)
 	h.wtKey(vkReturn, '\r', 0)
@@ -212,8 +212,8 @@ func TestE2EWTMouseForwarding(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.wtType("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.wtKey(vkReturn, '\r', 0)
+	h.waitFor("start now", 5*time.Second)
+	h.wtKey(vkReturn, '\r', wtShift) // shift+enter: start now
 	h.waitFor("mouseapp ready", 10*time.Second)
 
 	h.wheel(true, 40, 6)
@@ -247,8 +247,8 @@ func TestE2EWTPaste(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.wtType("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.wtKey(vkReturn, '\r', 0)
+	h.waitFor("start now", 5*time.Second)
+	h.wtKey(vkReturn, '\r', wtShift) // shift+enter: start now
 	h.waitFor("keyapp ready", 10*time.Second)
 
 	h.send("\x1b[200~hello world\rsecond [line] ~$_\x1b[201~")
@@ -379,8 +379,8 @@ func TestE2EWTToggleList(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.wtType("n")
-	h.waitFor("Start in", 5*time.Second)
-	h.wtKey(vkReturn, '\r', 0)
+	h.waitFor("start now", 5*time.Second)
+	h.wtKey(vkReturn, '\r', wtShift) // shift+enter: start now
 	h.waitFor("PS ", 15*time.Second)
 
 	toggle() // in the session

@@ -68,7 +68,7 @@ Set-Alias fk Start-Fake
 	h.send("\x1b")
 	h.waitFor("n new", 3*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	h.waitFor(" fake ", 3*time.Second)
 	h.send("\x1b")
 
@@ -107,7 +107,7 @@ Set-Alias fk Start-Fake
 		t.Fatalf("esc shouldn't save; file now:\n%s", read())
 	}
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	if strings.Contains(h.screen(), "fake") {
 		t.Fatalf("deleted agent still offered; screen:\n%s", h.screen())
 	}

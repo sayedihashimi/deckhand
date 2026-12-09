@@ -40,8 +40,8 @@ func TestE2ECapsLock(t *testing.T) {
 
 			h.waitFor("No sessions yet", 10*time.Second)
 			h.wtType("n")
-			h.waitFor("Start in", 5*time.Second)
-			h.wtKey(vkReturn, '\r', 0)
+			h.waitFor("start now", 5*time.Second)
+			h.wtKey(vkReturn, '\r', wtShift) // shift+enter: start now
 			h.waitFor("keyapp ready", 10*time.Second)
 
 			// The agent gets the letters as typed.

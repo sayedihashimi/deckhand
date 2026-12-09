@@ -160,7 +160,8 @@ func newInstanceModel(temp bool) *model {
 
 // Init starts the frame ticks. A temporary window starts ready for a
 // session: the new-session dialog opens on the folder deckhand was started
-// from, so enter starts one there and esc leaves the empty list.
+// from, so shift+enter (or enter down to Start) starts one there and esc
+// leaves the empty list.
 func (m *model) Init() tea.Cmd {
 	if m.temp && len(m.agents) > 0 && m.dialog == nil {
 		return tea.Batch(frameTick(), m.openNewDialog(true))
@@ -595,18 +596,24 @@ func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case focusDialog:
-		if m.dialog.browse != nil { // its own esc and enter
-			return m, m.dialog.update(k)
-		}
 		switch key {
 		case "esc":
 			m.dialog = nil
 			m.focus = focusSidebar
 			return m, nil
-		case "enter":
+		case "shift+enter", "alt+enter", "ctrl+enter", "ctrl+j":
+			// Start now, from any row, with the highlighted folder if
+			// there is one. alt+enter is ESC CR, what a terminal with
+			// shift+enter remapped for Claude Code sends; ctrl+j is
+			// ctrl+enter without key records.
 			return m, m.createFromDialog()
 		}
-		return m, m.dialog.update(k)
+		cmd := m.dialog.update(k)
+		if m.dialog != nil && m.dialog.start { // enter on Start
+			m.dialog.start = false
+			return m, tea.Batch(cmd, m.createFromDialog())
+		}
+		return m, cmd
 
 	case focusConfig:
 		return m, m.configKey(k)
@@ -1138,7 +1145,7 @@ func (m *model) createFromDialog() tea.Cmd {
 		}
 	}
 	w, h := m.termSize()
-	if err := s.Start(w, h, false, m.dirty); err != nil {
+	if err := startSession(s, w, h, false, m.dirty); err != nil {
 		d.err = err.Error()
 		return nil
 	}
@@ -1198,22 +1205,32 @@ func toUVKey(k tea.KeyPressMsg) uv.KeyPressEvent {
 
 // New-session dialog --------------------------------------------------------
 //
-// Rows: the agent (←/→ to change) and a folder picker, then, when git is
-// involved, a code repo picker (only when the folder isn't in git) and the
-// worktree line. The pickers list matching folders as you type, recent ones
-// first, and a bare word jumps to folders anywhere (jump.go); tab completes
-// like PowerShell, ↑/↓ choose (↓ past the last one goes to the next row),
-// ctrl+w goes up a level, ctrl+b browses (browse.go), ctrl+t turns the
-// worktree on or off, enter starts.
+// Rows: the agent (←/→ to change), the folder picker, the code repo picker,
+// the worktree on/off, the group (when there are groups) and Start, which
+// sums up what will start. Repo applies only when the folder isn't in git
+// and Worktree only when there's a repo; a row that doesn't apply is
+// dimmed, says why and is skipped (browse.go).
+//
+// The keys mean the same on every row: enter accepts the row and moves to
+// the next one (on a picker it takes the highlighted folder first; from
+// Folder it jumps to Start when nothing below needs attention), and on
+// Start it starts. shift+enter (or alt+enter, ctrl+enter) starts from any
+// row, shift+tab goes back a row. The pickers list matching folders as you
+// type, and a bare word jumps to folders anywhere (jump.go); ↑/↓ move only
+// inside the list and never change the box, tab completes like PowerShell,
+// → goes into the highlighted folder and ← up a level (browse.go), ctrl+p
+// shows the places, ctrl+w goes up a level and ctrl+t turns the worktree on
+// or off.
 
 const maxFolderSuggestions = 8
 
 const (
 	fieldAgent = iota
 	fieldFolder
-	fieldRepo     // the code repo, when the folder isn't in git
-	fieldWorktree // worktree on/off, when there's a repo
+	fieldRepo     // the code repo; applies when the folder isn't in git
+	fieldWorktree // worktree on/off; applies when there's a repo
 	fieldGroup    // the group it joins, when there are groups
+	fieldStart    // what will start; enter starts it
 )
 
 type newDialog struct {
@@ -1233,9 +1250,11 @@ type newDialog struct {
 	autoHi   bool               // hi was set to the best jump match, not by ↑/↓
 	err      string
 
-	jump        []jumpCand     // the fuzzy jump's folders (jump.go)
-	jumpVersion int            // the jumpCache.version they're built from
-	browse      *folderBrowser // ctrl+b's folder browser, while it's open
+	placesOnly bool // ctrl+p: an empty box lists only the places (browse.go)
+	start      bool // enter on Start: the model starts the session
+
+	jump        []jumpCand // the fuzzy jump's folders (jump.go)
+	jumpVersion int        // the jumpCache.version they're built from
 
 	// The group the session joins: groupNames[groupIdx], where the last
 	// choice is "" ("(no group)"). Empty when there are no groups.
@@ -1284,7 +1303,7 @@ func newNewDialog(agents []Agent, width int, sessions []*Session) *newDialog {
 		}
 	}
 	d.dir.Prompt = ""
-	d.dir.Placeholder = "type a path or words from one; tab completes, ctrl+b browses"
+	d.dir.Placeholder = "type a folder, or pick a recent folder or a place"
 	d.repo.Prompt = ""
 	d.repo.Placeholder = "optional: a git repo this session works on"
 	d.setWidth(width)
@@ -1325,11 +1344,24 @@ func (d *newDialog) focusCmd() tea.Cmd {
 	return nil
 }
 
+// refresh lists the focused picker's suggestions: recent folders and
+// places for an empty box, jump matches for words, and the matching
+// folders for a path, after "this folder" when it names one ("C:\src\").
 func (d *newDialog) refresh() {
-	if v := d.input().Value(); isJumpQuery(v) {
+	v := d.input().Value()
+	switch {
+	case strings.TrimSpace(v) == "":
+		d.sugg = d.emptySuggestions()
+	case isJumpQuery(v):
 		d.sugg = jumpSuggestions(v, d.jumpCands(), maxFolderSuggestions)
-	} else {
+	default:
 		d.sugg = folderSuggestions(v, d.cwd, d.recents, d.lister.list, maxFolderSuggestions)
+		if this, ok := thisFolder(v, d.cwd); ok {
+			d.sugg = append([]folderSuggestion{this}, d.sugg...)
+			if len(d.sugg) > maxFolderSuggestions {
+				d.sugg = d.sugg[:maxFolderSuggestions]
+			}
+		}
 	}
 	if d.hi >= len(d.sugg) {
 		d.hi = len(d.sugg) - 1
@@ -1362,10 +1394,6 @@ func (d *newDialog) folderIsGit() bool {
 	return isDir(t) && inGitRepo(t)
 }
 
-// showRepo reports whether the code repo row is shown: the start folder
-// isn't in git.
-func (d *newDialog) showRepo() bool { return !d.folderIsGit() }
-
 // gitRepo is the repo a worktree would be made in, or "".
 func (d *newDialog) gitRepo() string {
 	if d.folderIsGit() {
@@ -1379,52 +1407,44 @@ func (d *newDialog) gitRepo() string {
 
 func (d *newDialog) useWorktree() bool { return d.worktree && d.gitRepo() != "" }
 
-// fields are the rows shown, in order.
+// fields are the rows shown, in order. Repo and Worktree are always
+// there; applies says whether they can be used.
 func (d *newDialog) fields() []int {
-	f := []int{fieldAgent, fieldFolder}
-	if d.showRepo() {
-		f = append(f, fieldRepo)
-	}
-	if d.gitRepo() != "" {
-		f = append(f, fieldWorktree)
-	}
+	f := []int{fieldAgent, fieldFolder, fieldRepo, fieldWorktree}
 	if len(d.groupNames) > 0 {
 		f = append(f, fieldGroup)
 	}
-	return f
+	return append(f, fieldStart)
 }
 
+// moveField moves delta rows, skipping rows that don't apply. Leaving a
+// picker keeps exactly what's in its box: a highlighted folder is taken
+// only by enter (accept).
 func (d *newDialog) moveField(delta int) tea.Cmd {
+	d.hi = -1
+	d.syncRepo()
 	fs := d.fields()
 	i := slices.Index(fs, d.field)
-	if j := i + delta; i >= 0 && j >= 0 && j < len(fs) {
-		return d.setField(fs[j])
+	if i < 0 {
+		return nil
+	}
+	for j := i + delta; j >= 0 && j < len(fs); j += delta {
+		if d.applies(fs[j]) {
+			return d.setField(fs[j])
+		}
 	}
 	return nil
 }
 
-// setField moves to a row. Leaving a picker whose suggestions are about to
-// be replaced keeps the highlighted folder by typing it in.
+// setField moves to a row, keeping what the boxes hold.
 func (d *newDialog) setField(f int) tea.Cmd {
 	if f == d.field {
 		return nil
 	}
-	swap := d.field == fieldRepo || f == fieldRepo
-	if swap {
-		if d.hi >= 0 && d.hi < len(d.sugg) {
-			in := d.input()
-			in.SetValue(displayInput(d.sugg[d.hi].Path))
-			in.CursorEnd()
-			if d.field == fieldRepo {
-				d.repoSet = true
-			}
-		}
-		d.hi = -1
-	}
+	d.hi = -1
+	d.placesOnly = false
 	d.field = f
-	if swap {
-		d.refresh()
-	}
+	d.refresh()
 	return d.focusCmd()
 }
 
@@ -1448,6 +1468,7 @@ func (d *newDialog) syncRepo() {
 }
 
 func (d *newDialog) setInput(s string) {
+	d.placesOnly = false
 	in := d.input()
 	in.SetValue(s)
 	in.CursorEnd()
@@ -1465,9 +1486,6 @@ func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 	if _, ok := msg.(jumpLoadedMsg); ok {
 		d.jumpLoaded()
 		return nil
-	}
-	if d.browse != nil {
-		return d.browseUpdate(msg) // a paste goes into the browser's filter
 	}
 	if p, ok := msg.(tea.PasteMsg); ok {
 		return d.paste(p.Content) // folderpaste.go
@@ -1490,8 +1508,10 @@ func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 		case "right", "l", "space":
 			d.agentIdx = (d.agentIdx + 1) % len(d.agents)
 			return nil
-		case "down", "tab", "shift+tab":
-			return d.setField(fieldFolder)
+		case "down", "tab", "enter":
+			return d.moveField(1)
+		case "up", "shift+tab":
+			return nil // the first row
 		}
 		// Anything else is typing: send it to the folder box.
 		cmd := d.setField(fieldFolder)
@@ -1504,10 +1524,8 @@ func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 			d.worktree = !d.worktree
 		case "up", "shift+tab":
 			return d.moveField(-1)
-		case "down":
+		case "down", "tab", "enter":
 			return d.moveField(1)
-		case "tab":
-			return d.setField(fieldFolder)
 		}
 		return nil
 	}
@@ -1521,30 +1539,40 @@ func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 			d.groupIdx = (d.groupIdx + 1) % n
 		case "up", "shift+tab":
 			return d.moveField(-1)
-		case "tab":
-			return d.setField(fieldFolder)
+		case "down", "tab", "enter":
+			return d.moveField(1)
 		}
 		return nil
 	}
 
+	if isKey && d.field == fieldStart {
+		switch k.String() {
+		case "enter":
+			d.start = true // the model starts it (createFromDialog)
+		case "up", "shift+tab":
+			return d.moveField(-1)
+		}
+		return nil
+	}
+
+	// The folder and repo pickers.
 	if isKey {
 		switch k.String() {
+		case "enter":
+			return d.accept()
 		case "tab":
-			// Complete the highlighted (or best) match and list what's inside it.
-			if len(d.sugg) > 0 {
-				i := d.hi
-				if i < 0 {
-					i = 0
-				}
-				d.setInput(displayInput(withSep(d.sugg[i].Path)))
-			}
+			d.completeTab()
 			return nil
 		case "down":
+			// Only inside the list: off its end stays put (#115). A row
+			// with nothing listed moves on.
+			if len(d.sugg) == 0 {
+				return d.moveField(1)
+			}
 			if d.hi < len(d.sugg)-1 {
 				d.hi++
-				return nil
 			}
-			return d.moveField(1)
+			return nil
 		case "up":
 			if d.hi >= 0 {
 				d.hi--
@@ -1553,11 +1581,24 @@ func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 			return d.moveField(-1)
 		case "shift+tab":
 			return d.moveField(-1)
+		case "right":
+			if d.intoHighlighted(false) {
+				return nil
+			}
+			// Nothing highlighted: the cursor moves.
+		case "ctrl+b":
+			d.intoHighlighted(true)
+			return nil
+		case "left":
+			if d.canGoUp() {
+				d.up()
+				return nil
+			}
+		case "ctrl+p":
+			d.togglePlaces()
+			return nil
 		case "ctrl+w", "ctrl+backspace", "alt+backspace":
 			d.setInput(displayInput(parentPath(d.input().Value(), d.cwd)))
-			return nil
-		case "ctrl+b":
-			d.openBrowse()
 			return nil
 		}
 	}
@@ -1570,6 +1611,7 @@ func (d *newDialog) update(msg tea.Msg) tea.Cmd {
 		if d.field == fieldRepo {
 			d.repoSet = true
 		}
+		d.placesOnly = false
 		d.hi = -1
 		d.err = ""
 		d.refresh()
