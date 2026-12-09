@@ -36,17 +36,19 @@ func TestParsePadConfig(t *testing.T) {
 		want  padSettings
 		isErr bool
 	}{
-		{"", padSettings{key: "f6", share: 0.33}, false},
-		{"[pad]\nkey = 'F7'\nheight = 0.5\n", padSettings{key: "f7", share: 0.5}, false},
-		{"[pad]\nheight = 12\n", padSettings{key: "f6", lines: 12}, false},
-		{"[pad]\nheight = 12.0\n", padSettings{key: "f6", lines: 12}, false},
-		{"[pad]\nheight = 2\n", padSettings{key: "f6", share: 0.33}, true},
-		{"[pad]\nheight = 1.5\n", padSettings{key: "f6", share: 0.33}, true},
-		{"[pad]\nheight = 'big'\n", padSettings{key: "f6", share: 0.33}, true},
-		{"[pad]\nkey = 'f3'\n", padSettings{share: 0.33}, true},            // the toggle key
-		{"[pad]\nkey = 'f5'\n", padSettings{share: 0.33}, true},            // the back key
-		{"[pad]\nkey = 'f1'\n", padSettings{key: "f6", share: 0.33}, true}, // help
-		{"[pad]\nkey = 'e'\n", padSettings{key: "f6", share: 0.33}, true},  // a character
+		{"", padSettings{copyOnSelect: true, key: "f6", share: 0.33}, false},
+		{"[pad]\ncopy_on_select = false\n", padSettings{key: "f6", share: 0.33}, false},
+		{"[pad]\ncopy_on_select = true\n", padSettings{copyOnSelect: true, key: "f6", share: 0.33}, false},
+		{"[pad]\nkey = 'F7'\nheight = 0.5\n", padSettings{copyOnSelect: true, key: "f7", share: 0.5}, false},
+		{"[pad]\nheight = 12\n", padSettings{copyOnSelect: true, key: "f6", lines: 12}, false},
+		{"[pad]\nheight = 12.0\n", padSettings{copyOnSelect: true, key: "f6", lines: 12}, false},
+		{"[pad]\nheight = 2\n", padSettings{copyOnSelect: true, key: "f6", share: 0.33}, true},
+		{"[pad]\nheight = 1.5\n", padSettings{copyOnSelect: true, key: "f6", share: 0.33}, true},
+		{"[pad]\nheight = 'big'\n", padSettings{copyOnSelect: true, key: "f6", share: 0.33}, true},
+		{"[pad]\nkey = 'f3'\n", padSettings{copyOnSelect: true, share: 0.33}, true},            // the toggle key
+		{"[pad]\nkey = 'f5'\n", padSettings{copyOnSelect: true, share: 0.33}, true},            // the back key
+		{"[pad]\nkey = 'f1'\n", padSettings{copyOnSelect: true, key: "f6", share: 0.33}, true}, // help
+		{"[pad]\nkey = 'e'\n", padSettings{copyOnSelect: true, key: "f6", share: 0.33}, true},  // a character
 	} {
 		got, err := parsePadConfig(c.text, list)
 		if (err != nil) != c.isErr || got != c.want {

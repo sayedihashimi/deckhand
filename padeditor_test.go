@@ -193,26 +193,12 @@ func TestPadEditorMouseSelection(t *testing.T) {
 	}
 }
 
-func TestPadEditorClipboard(t *testing.T) {
-	clip := ""
-	oldW, oldR := padClipboardWrite, padClipboardRead
-	padClipboardWrite = func(s string) { clip = s }
-	padClipboardRead = func() (string, error) { return clip, nil }
-	t.Cleanup(func() { padClipboardWrite, padClipboardRead = oldW, oldR })
-
-	e := newPadEditor("one two three")
-	e.selectRange(4, 7)
-	e.editKey(padKeyMsg('c', tea.ModCtrl))
-	if clip != "two" || e.Value() != "one two three" {
-		t.Fatalf("copy: clipboard %q, text %q", clip, e.Value())
-	}
-	e.selectRange(0, 4)
-	e.editKey(padKeyMsg('x', tea.ModCtrl))
-	if clip != "one " || e.Value() != "two three" {
-		t.Fatalf("cut: clipboard %q, text %q", clip, e.Value())
-	}
+// A bracketed paste (insert) cleans line ends and control characters. The
+// clipboard keys are padKey's (TestPadCopyKeys, TestPadPasteKeys).
+func TestPadEditorPasteCleans(t *testing.T) {
+	e := newPadEditor("two three")
 	e.editKey(padKeyMsg(tea.KeyEnd, tea.ModCtrl))
-	e.paste(clip) // ctrl+v is padKey's (TestPadPasteKeys)
+	e.paste("one ")
 	if e.Value() != "two threeone " {
 		t.Fatalf("paste: %q", e.Value())
 	}
@@ -220,13 +206,6 @@ func TestPadEditorClipboard(t *testing.T) {
 	if e.Value() != "two three" {
 		t.Errorf("undo the paste: %q", e.Value())
 	}
-	// ctrl+c with nothing selected leaves the clipboard alone.
-	clip = "kept"
-	e.editKey(padKeyMsg('c', tea.ModCtrl))
-	if clip != "kept" {
-		t.Errorf("ctrl+c without a selection set the clipboard to %q", clip)
-	}
-	// A bracketed paste (insert) cleans line ends and control characters.
 	e = newPadEditor("")
 	e.insert("a\r\nb\x07c", false)
 	if e.Value() != "a\nbc" {

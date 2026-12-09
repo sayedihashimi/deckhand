@@ -18,7 +18,7 @@ func fakeClipboard(t *testing.T, text string, err error) {
 	t.Helper()
 	clip := text
 	oldW, oldR := padClipboardWrite, padClipboardRead
-	padClipboardWrite = func(s string) { clip = s }
+	padClipboardWrite = func(s string) error { clip = s; return nil }
 	padClipboardRead = func() (string, error) { return clip, err }
 	t.Cleanup(func() { padClipboardWrite, padClipboardRead = oldW, oldR })
 }

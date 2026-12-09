@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -38,12 +39,19 @@ import (
 //   - Sending the whole pad clears it, and ctrl+l clears the selection or
 //     the whole pad. Each is one undo step, and until the next change the
 //     empty pad says ctrl+z brings the text back.
+//   - A mouse selection is copied to the clipboard when it ends (the
+//     release after a drag, or a double click on a word), as terminals copy
+//     on select ([pad] copy_on_select). A keyboard selection waits for
+//     ctrl+c, as in an editor. The footer says what was copied, or why it
+//     couldn't be.
 
 // padSettings come from [pad] in the config file.
 type padSettings struct {
 	key   string  // opens or focuses the pad, and closes it; as Bubble Tea names it
 	share float64 // the pad's share of the rows below the header, or 0
 	lines int     // or its height in lines, when set
+
+	copyOnSelect bool // a mouse selection is copied when it ends
 }
 
 const (
@@ -54,12 +62,14 @@ const (
 var padOpts = defaultPadSettings()
 
 func defaultPadSettings() padSettings {
-	return padSettings{key: defaultPadKey, share: defaultPadShare}
+	return padSettings{key: defaultPadKey, share: defaultPadShare, copyOnSelect: true}
 }
 
 type padConfig struct {
 	Key    string `toml:"key,omitempty"`
 	Height any    `toml:"height,omitempty"` // a share such as 0.33, or a number of lines
+
+	CopyOnSelect *bool `toml:"copy_on_select,omitempty"`
 }
 
 // loadPadConfig reads [pad] from the config file. It's read after [list],
@@ -85,6 +95,9 @@ func parsePadConfig(text string, list listSettings) (padSettings, error) {
 	}
 	if err := setPadHeight(&out, cfg.Pad.Height); err != nil {
 		return out, fmt.Errorf("%s: pad.height %w", configPath(), err)
+	}
+	if cfg.Pad.CopyOnSelect != nil {
+		out.copyOnSelect = *cfg.Pad.CopyOnSelect
 	}
 	key, err := checkListKey(cfg.Pad.Key, "f6 or f7")
 	if err != nil {
@@ -322,6 +335,28 @@ func (m *model) padMark(s *Session, age string) string {
 
 func (p *scratchPad) setNote(text string, isErr bool) {
 	p.note, p.noteAt, p.noteErr = text, time.Now(), isErr
+}
+
+// copy puts text on the clipboard (with CRLF line ends on Windows) and says
+// so in the footer, or why it couldn't. It reports whether it worked.
+func (p *scratchPad) copy(text string) bool {
+	if err := padClipboardWrite(clipboardCopyText(text)); err != nil {
+		p.setNote("Couldn't copy to the clipboard: "+err.Error(), true)
+		return false
+	}
+	if n := utf8.RuneCountInString(text); n == 1 {
+		p.setNote("Copied 1 char", false)
+	} else {
+		p.setNote(fmt.Sprintf("Copied %d chars", n), false)
+	}
+	return true
+}
+
+// copySelection copies the selection, if there is one, for copy on select.
+func (p *scratchPad) copySelection() {
+	if s := p.ed.selectedText(); s != "" && padOpts.copyOnSelect {
+		p.copy(s)
+	}
 }
 
 // padSaveErrNote starts the note a failed save shows.
@@ -583,6 +618,19 @@ func (m *model) padKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "ctrl+l":
 		p.clear(padClearedPlaceholder)
+		return nil
+	case "ctrl+c", "ctrl+insert":
+		if t := p.ed.selectedText(); t != "" {
+			p.copy(t)
+		}
+		return nil
+	case "ctrl+x", "shift+delete":
+		// The text is cut only once it's on the clipboard, so a failed
+		// write doesn't lose it.
+		if t := p.ed.selectedText(); t != "" && p.copy(t) {
+			p.ed.cut()
+			p.editedAt = time.Now()
+		}
 		return nil
 	case "ctrl+v", "shift+insert", "ctrl+shift+v":
 		// Windows Terminal pastes these itself, and WezTerm ctrl+shift+v,
@@ -940,8 +988,10 @@ const padDoubleClick = 400 * time.Millisecond
 
 // padMouse handles the mouse over the pad: a click places the cursor and
 // focuses the pad, a drag selects, a double click selects a word and the
-// wheel scrolls. Once a press starts in the pad, its motion and release are
-// the pad's wherever they happen. It reports whether it took the event.
+// wheel scrolls. A drag's selection is copied when the button is released,
+// and a double click's word at once (copy on select). Once a press starts
+// in the pad, its motion and release are the pad's wherever they happen.
+// It reports whether it took the event.
 func (m *model) padMouse(msg tea.MouseMsg) bool {
 	ps := m.padStore()
 	s, rows := m.padShown()
@@ -971,6 +1021,7 @@ func (m *model) padMouse(msg tea.MouseMsg) bool {
 	case tea.MouseReleaseMsg:
 		if ps.dragging {
 			ps.dragging = false
+			p.copySelection()
 			return true
 		}
 		return in
@@ -1005,6 +1056,7 @@ func (m *model) padMouse(msg tea.MouseMsg) bool {
 		if now.Sub(ps.clickAt) < padDoubleClick && ps.clickX == ms.X && ps.clickY == ms.Y {
 			a, b := p.ed.wordAt(i)
 			p.ed.selectRange(a, b)
+			p.copySelection()
 			ps.clickAt = time.Time{}
 			return true
 		}
