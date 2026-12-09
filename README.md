@@ -99,7 +99,7 @@ deckhand needs no setup. It works with your existing Claude Code settings and lo
 
 1. **Start a worktree session.** Press `n`, pick the folder and turn the worktree on with `ctrl+t`, or press `W` on a session in that repo. deckhand makes a branch and a folder for it with a name such as `quiet-otter`, and starts the agent there. From a folder that isn't a git repo, such as your notes, pick the code repo in the Repo row (see [Worktree sessions](#worktree-sessions)).
 
-   ![The new-session dialog for the plans notes folder, with the claude agent, the cli code repo filled in from last time, the worktree on and the cli group. It will start in S:\src\plans, with a new worktree of cli in S:\src\cli-wt.](docs/img/new-session.png)
+   ![The new-session dialog after typing plans and pressing enter: the cli code repo was filled in from last time, so enter went straight to the Start row, which reads claude in S:\src\plans, worktree of cli, group cli. The worktree is on, with a new branch and folder in S:\src\cli-wt.](docs/img/new-session.png)
 
 2. **Watch it in the list.** The icon says whether it's working (⠹), needs you (●) or has finished (✓), and the line below it says what it's doing. `tab` selects the next session that needs you. While deckhand isn't focused, you also get a notification.
 3. **Answer it.** Press `enter` (or the session's number) to type into it, answer the prompt, then press `F5` to go back to the list.
@@ -429,7 +429,7 @@ A session can run in its own git worktree, on its own branch, so several agents 
 
 You can run Claude from a folder that isn't a git repo, such as your notes, while the session works on a code repo somewhere else. When the folder isn't in git, the dialog's **Repo** row applies: type or pick the code repo (with the same list and keys as the folder). deckhand remembers the code repo for each folder and fills it in next time.
 
-![The new-session dialog for the plans notes folder, with the claude agent, the cli code repo filled in from last time, the worktree on and the cli group. It will start in S:\src\plans, with a new worktree of cli in S:\src\cli-wt.](docs/img/new-session.png)
+![The new-session dialog after typing plans and pressing enter: the cli code repo was filled in from last time, so enter went straight to the Start row, which reads claude in S:\src\plans, worktree of cli, group cli. The worktree is on, with a new branch and folder in S:\src\cli-wt.](docs/img/new-session.png)
 
 - The agent still starts in the notes folder.
 - **Claude** gets `--add-dir <worktree>` and an `--append-system-prompt` telling it to make code changes for that repo in the worktree, on its branch, and not in the main checkout. Resume passes them again.
