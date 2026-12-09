@@ -338,7 +338,8 @@ const sampleConfig = `# deckhand agents: each [[agents]] entry shows up in the n
 # short name, for demos and screen sharing: with this one,
 # C:\src\notes\features\x shows as notes\features\x. Matching ignores case
 # and works at folder boundaries; the longest prefix wins. It's display
-# only: stored paths and the commands deckhand runs don't change.
+# only: stored paths and the commands deckhand runs don't change. The
+# new-session dialog also lists the aliases as places to start from.
 #
 # [[paths.alias]]
 # prefix = 'C:\src\notes'
@@ -354,7 +355,7 @@ const sampleConfig = `# deckhand agents: each [[agents]] entry shows up in the n
 # roots_depth = 2
 # zoxide      = true
 
-# Worktree sessions (the worktree line in the new-session dialog, or W in
+# Worktree sessions (the Worktree row in the new-session dialog, or W in
 # the list): each gets its own git worktree and branch. root is where the
 # worktrees go; {repo} is the repo's main checkout, and a relative root is
 # next to the repo. base is the branch to start from (default: the repo's

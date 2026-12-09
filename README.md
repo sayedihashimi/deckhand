@@ -11,7 +11,7 @@ It runs your normal Windows `claude.exe` (and `codex`, `gemini`, `pwsh`, `cmd`) 
 **Running agents**
 
 - Claude Code, Codex, Gemini CLI, PowerShell, cmd and your own scripts or profile functions, each in a real terminal ([Custom agents](#custom-agents-your-own-scripts-and-profile-functions)).
-- A new session with a folder box that completes as you type and jumps to deep folders from a word or two (`n`), with a folder browser (`ctrl+b`), or another one in the same folder with shift+enter ([New session dialog](#new-session-dialog)).
+- A new session with a folder box that completes as you type and jumps to deep folders from a word or two (`n`), browsing inside its list and your path aliases as starting points, or another one in the same folder with shift+enter ([New session dialog](#new-session-dialog)).
 - Claude sessions resume after a restart, and every session's last output is kept. `v` shows an exited Claude session's conversation, rendered like Claude shows it ([Resuming](#resuming), [Output after a restart](#output-after-a-restart)).
 - Open more windows while one is running, like Notepad: the first keeps the saved list, the others are temporary (`deckhand --temp`) ([More than one window](#more-than-one-window)).
 - Fork a Claude conversation to try another approach (`f`) ([Forking](#forking)).
@@ -310,35 +310,34 @@ Modified keys that plain terminal input can't express, such as shift+enter (a ne
 
 ### New session dialog
 
-The folder box lists matching folders as you type. The "Start in" line shows exactly which folder will be used.
-
-- **A path** (`C:\src\ap`, `..\`, `~\code\`) lists the folders in that directory whose names match what's after the last `\`, after any recent folders there. Matching ignores case and also finds letters typed in order (`dnw` finds `dotnet-new-web`).
-- **A word, or a few** (`api`, `shop ui`, `deck wt`) jumps to a folder anywhere: the words are matched against the whole path, in order, and the last one against the folder's own name first. So `shop ui` finds `C:\src\shop\apps\checkout-ui`, and `api` puts `C:\src\api` before `C:\src\api\docs`. The folders searched are your recent folders, [zoxide](https://github.com/ajeetdsouza/zoxide)'s if it's installed, the folders under `[paths] roots` (see below), the targets of your [path aliases](#path-aliases) and the folders in the current directory. Better matches come first; between equal ones, recent folders, then zoxide's by its score. Each shows its full path (shortened in the middle if it's too long) with the matched letters highlighted. The best match is highlighted, so `enter` starts there, unless what you typed is a folder in the current directory.
-- **ctrl+b** opens a folder browser in the dialog, at the highlighted folder, the typed one or the current directory. It lists only folders.
+The dialog has a row for each choice: **Agent**, **Folder**, **Repo** (a code repo, when the folder isn't in git), **Worktree**, **Group** (when you have groups) and **Start**, which sums up what will start, such as `claude in S:\src\plans, worktree of cli, group cli`. The keys mean the same on every row: `enter` takes the row and moves to the next, and `shift+enter` starts from any row. Typing a folder and pressing `enter` twice starts the common case.
 
 | Key | Action |
 |---|---|
-| tab | Complete the highlighted (or best) match and list its subfolders |
-| ↑/↓ | Choose from the list (↑ from the top moves to the row above, ↓ past the bottom to the row below) |
-| ctrl+b | Browse folders (keys below) |
+| shift+enter | Start the session now, from any row (on Folder or Repo, with the highlighted folder). ESC enter (what a remapped shift+enter sends) and ctrl+enter do the same |
+| enter | Take the row and go to the next one. On Folder and Repo it takes the highlighted folder, if there is one; on the others it keeps the value. On **Start** it starts the session |
+| shift+tab | Back a row |
+| ↑/↓ | Move inside the row's list. They never change what's in the box, and ↓ stays at the bottom of the list. ↑ from the box goes to the row above. On a row with no list, they move between rows |
+| tab | Complete the highlighted (or first) folder and list its subfolders, like PowerShell. On a row without a box, the next row |
+| → | Into the highlighted folder (see below). On Agent, Worktree and Group, change the value (also ←, space) |
+| ← | Up a level, when a folder is listed. Otherwise it moves the cursor |
+| ctrl+b | Like →; with nothing highlighted, into the typed folder (or the current one) |
+| ctrl+p | Show only the places (below) |
 | ctrl+w (or ctrl+backspace) | Up one level |
-| shift+tab | Back a row (to the agent row, then ←/→ to change agent) |
 | ctrl+t | Turn the worktree on or off (when there's a git repo; see [Worktree sessions](#worktree-sessions)) |
-| enter | Start the session (with an empty box: the current folder) |
 | esc | Cancel |
 
-In the folder browser (`ctrl+b`):
+**Moving on from Folder.** `enter` on Folder goes to Repo when the folder isn't in git and Repo needs a look: the folder hasn't been used before, or last time's repo isn't a git repo any more. Otherwise nothing below needs attention (the repo from last time is filled in, or the folder is in git), and `enter` goes straight to Start, so a second `enter` starts. Repo and Worktree are always shown. A row that doesn't apply is dimmed and says why (`— the folder is in git`, `— needs a git folder or a code repo`), and `enter`, `shift+tab` and `↑/↓` skip it. A folder that isn't there stays on Folder and says so. With an empty box, the session starts in the current folder.
 
-| Key | Action |
-|---|---|
-| ↑/↓, PgUp/PgDn, home/end | Move |
-| → or enter | Into the highlighted folder (enter in a folder with no subfolders picks it) |
-| ← or backspace, or `..` | Up to the parent folder (backspace first deletes the filter). `..` is the top row, except at a drive root or while filtering |
-| letters | Filter this folder's subfolders |
-| `.` or ctrl+enter | Pick the folder being shown, and go back to the box with it filled in (`.` only when there's no filter, so it can still be typed in one) |
-| esc | Back to the box, unchanged |
+**What the Folder list shows:**
 
-The Repo row has the same suggestions and browser.
+- **An empty box** lists your recent folders, then the **places**: your [path aliases](#path-aliases) by name, then `~`. `ctrl+p` shows only the places. `enter` on a place takes that folder; `→` lists its subfolders, with the box showing `alias\`. Typing a place's name also finds it (`cl` finds `claude-projects`).
+- **A path** (`C:\src\ap`, `..\`, `~\code\`) lists the folders in that directory whose names match what's after the last `\`, after any recent folders there. Matching ignores case and also finds letters typed in order (`dnw` finds `dotnet-new-web`). A path that ends with `\` lists **this folder** first, so `enter` takes the folder itself.
+- **A word, or a few** (`api`, `shop ui`, `deck wt`) jumps to a folder anywhere: the words are matched against the whole path, in order, and the last one against the folder's own name first. So `shop ui` finds `C:\src\shop\apps\checkout-ui`, and `api` puts `C:\src\api` before `C:\src\api\docs`. The folders searched are your recent folders, [zoxide](https://github.com/ajeetdsouza/zoxide)'s if it's installed, the folders under `[paths] roots` (see below), the targets of your [path aliases](#path-aliases) and the folders in the current directory. Better matches come first; between equal ones, recent folders, then zoxide's by its score. Each shows its full path (shortened in the middle if it's too long) with the matched letters highlighted. The best match is highlighted, so `enter` takes it, unless what you typed is a folder in the current directory.
+
+**Browsing inside the list.** `→` (or `ctrl+b`) on a highlighted folder puts `folder\` in the box and lists its subfolders, with **this folder** first and highlighted: `enter` or `shift+enter` takes it, `↓` and `→` go deeper. `←` goes back up a level, with the folder you came from highlighted; at a place it goes back to the empty box's list. Typed letters filter the listed folder. Leaving the row keeps exactly what's in the box, unless you took a folder with `enter`.
+
+The Repo row has the same list, places and keys.
 
 **Where the jump looks.** zoxide is used when `zoxide` is on your `PATH`. deckhand runs `zoxide query --list --score` in the background when the dialog opens, and keeps the result for a couple of minutes, so typing never waits for it. To also find folders you've never opened, list the folders you keep code in as roots; they're scanned in the background too, skipping hidden folders, `.git`, `node_modules`, `bin` and `obj`, and keeping up to 5,000 folders:
 
@@ -349,9 +348,9 @@ roots_depth = 2                     # levels under each root, 1 to 6 (default 2)
 zoxide      = false                 # don't read zoxide's folders (default true)
 ```
 
-When the folder isn't in a git repo, a **Repo** row lets you pick a code repo for the session, and when there's a repo, a **Worktree** line turns on a worktree for it (see [Worktree sessions](#worktree-sessions)).
+The **Repo** row picks a code repo for a folder that isn't in git, and the **Worktree** row turns on a worktree when there's a repo (see [Worktree sessions](#worktree-sessions)).
 
-You can paste a path into the folder or Repo box. Spaces, line breaks and one pair of quotes around it are dropped, so Explorer's **Copy as path** (`"C:\src\my app"`) works, and so does a quoted path typed by hand. A whole path (`C:\…`, `\\server\…`, `~\…` or a path alias) replaces what's in the box, such as the start folder a temporary window fills in. Anything else goes in at the cursor. A paste on the Agent, Worktree or Group row goes to the folder box, as typing does.
+You can paste a path into the folder or Repo box. Spaces, line breaks and one pair of quotes around it are dropped, so Explorer's **Copy as path** (`"C:\src\my app"`) works, and so does a quoted path typed by hand. A whole path (`C:\…`, `\\server\…`, `~\…` or a path alias) replaces what's in the box, such as the start folder a temporary window fills in. Anything else goes in at the cursor. A paste on the Agent, Worktree, Group or Start row goes to the folder box, as typing does.
 
 The last agent you used is preselected. Sessions are named after their folder (worktree sessions after their branch); press `r` to rename one.
 
@@ -419,7 +418,7 @@ A session can run in its own git worktree, on its own branch, so several agents 
 
 **Creating one**
 
-- In the new-session dialog, a **Worktree** line shows up when git is involved: the folder is in a git repo, or you pick a code repo (below). Turn it on with `ctrl+t`, or move to it (↓ past the folder suggestions) and use ←/→ or space.
+- In the new-session dialog, the **Worktree** row applies when git is involved: the folder is in a git repo, or you pick a code repo (below). Turn it on with `ctrl+t`, or move to it (`enter` down the rows, or `shift+tab` back from Start) and use ←/→ or space.
 - `W` in the list starts a new worktree session right below the selected one, with its agent and repo, the way shift+enter does for a plain session.
 - deckhand finds the repo's main checkout (even when the folder is itself a worktree), reads the default branch from `origin/HEAD` (then `main`, then `master`), runs `git fetch origin <default>` and then `git worktree add -b <name> <repo>-wt\<name> origin/<default>`. Offline, it starts from the local default branch and says so. The new branch doesn't track the default branch, so a later push can't go to it by mistake.
 - The name is two readable words, such as `quiet-otter`, not used by a branch or folder yet. The branch, the folder and the session share it. `r` renames only the session.
@@ -428,7 +427,7 @@ A session can run in its own git worktree, on its own branch, so several agents 
 
 **A notes folder with a separate code repo**
 
-You can run Claude from a folder that isn't a git repo, such as your notes, while the session works on a code repo somewhere else. When the folder isn't in git, the dialog has a **Repo** row: type or pick the code repo (with the same completions). deckhand remembers the code repo for each folder and fills it in next time.
+You can run Claude from a folder that isn't a git repo, such as your notes, while the session works on a code repo somewhere else. When the folder isn't in git, the dialog's **Repo** row applies: type or pick the code repo (with the same list and keys as the folder). deckhand remembers the code repo for each folder and fills it in next time.
 
 ![The new-session dialog for the plans notes folder, with the claude agent, the cli code repo filled in from last time, the worktree on and the cli group. It will start in S:\src\plans, with a new worktree of cli in S:\src\cli-wt.](docs/img/new-session.png)
 
@@ -640,6 +639,7 @@ With it, `C:\src\notes\features\x` shows as `notes\features\x`.
 - Matching ignores case and works only at folder boundaries, so `C:\src\notes2` isn't matched. The longest matching prefix wins, and aliases come before `~`. There are none by default.
 - It's display only: `sessions.json`, the commands deckhand runs and what the agents see keep the real paths. Paths an agent prints in its own terminal aren't changed.
 - The new-session dialog takes real paths, and also `~\…` and an alias followed by `\` (`notes\features`), so the folders it fills in show the same way.
+- The new-session dialog lists the aliases as **places** when its folder box is empty, by name (not their prefixes), then `~` (see [New session dialog](#new-session-dialog)).
 - The config screen lists the aliases' names (not their prefixes). They're edited in `config.toml`.
 
 ## Resuming
@@ -651,7 +651,7 @@ The session list is saved in `%LOCALAPPDATA%\deckhand\sessions.json`. Each Claud
 You can run more than one deckhand at a time, like Notepad's windows:
 
 - The first one started is the **main** window. It shows the saved sessions and saves changes to them, as described above.
-- Any deckhand started while the main one is running is a **temporary** window. It says `temporary` next to "deckhand" in the list header, and its title is `deckhand (temporary)`. It starts with an empty list and opens the new-session dialog on the folder it was started from, so enter starts a session there and esc leaves the list empty. Its sessions aren't saved: when it closes, they're gone from deckhand. Their Claude conversations still exist, and `claude --resume <id>` resumes one. Quitting asks first only when sessions are running, as in the main window.
+- Any deckhand started while the main one is running is a **temporary** window. It says `temporary` next to "deckhand" in the list header, and its title is `deckhand (temporary)`. It starts with an empty list and opens the new-session dialog on the folder it was started from, so shift+enter (or `enter` down to Start) starts a session there and esc leaves the list empty. Its sessions aren't saved: when it closes, they're gone from deckhand. Their Claude conversations still exist, and `claude --resume <id>` resumes one. Quitting asks first only when sessions are running, as in the main window.
 - `deckhand --temp` starts a temporary window even when no main one is running (for a demo, say).
 - In a temporary window the config screen (`c`) shows the config but can't save it, and groups are off (`a` says they're saved only in the main window). Sessions can be colored, but like the sessions the colors aren't saved. Recent folders and the other preferences in `prefs.json` are shared: each change is merged into the file, so neither window undoes the other's.
 - When the main window closes, temporary ones stay temporary. The next deckhand started becomes the main one and shows the saved sessions. A main window that crashed doesn't get in the way: Windows releases its lock (a named mutex per data folder; `deckhand.lock` on other systems) when the process ends.
