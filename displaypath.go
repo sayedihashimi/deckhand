@@ -17,6 +17,7 @@ import (
 type pathAlias struct {
 	prefix string // cleaned, no trailing separator (except a drive root)
 	name   string
+	order  int // its place in the config file, for the dialog's places
 }
 
 // pathAliases is the [[paths.alias]] list, longest prefix first.
@@ -59,7 +60,7 @@ func parsePathsConfig(text string) ([]pathAlias, error) {
 		if strings.ContainsAny(name, `\/`) {
 			return nil, fmt.Errorf("%s: paths.alias %d: the name %q can't contain \\ or /", configPath(), i+1, name)
 		}
-		out = append(out, pathAlias{prefix: cleanPrefix(expandHome(prefix)), name: name})
+		out = append(out, pathAlias{prefix: cleanPrefix(expandHome(prefix)), name: name, order: i})
 	}
 	sortAliases(out)
 	return out, nil

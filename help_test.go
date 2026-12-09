@@ -113,16 +113,6 @@ func handledKeys(t *testing.T) map[string][]string {
 	for name := range padFuncs {
 		t.Errorf("pad.go and padeditor.go have no %s; update handledKeys", name)
 	}
-	// The new-session dialog's folder browser (ctrl+b).
-	bf, err := parser.ParseFile(fset, "browse.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range bf.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == "browseKey" {
-			got[helpDialog] = append(got[helpDialog], collect(fn.Body)...)
-		}
-	}
 	for _, d := range f.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok {

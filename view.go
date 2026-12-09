@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -711,128 +710,172 @@ func scrollbackLine(emu *vt.SafeEmulator, row int) string {
 
 func (m *model) renderDialog(w int) []string {
 	d := m.dialog
-	label := func(field int, s string) string {
+	accent := lipgloss.NewStyle().Foreground(colAccent)
+	// row is one row: its label (› when it's the focused one), then what
+	// it holds.
+	row := func(field int, name, value string) string {
+		lbl := stMuted.Render(fmt.Sprintf("  %-8s", name))
 		if d.field == field {
-			return lipgloss.NewStyle().Foreground(colAccent).Bold(true).Render("› " + s)
+			lbl = accent.Bold(true).Render(fmt.Sprintf("› %-8s", name))
 		}
-		return stMuted.Render("  " + s)
+		return fit(" "+lbl+"  "+value, w)
 	}
-
-	var agentParts []string
-	for i, a := range d.agents {
-		switch {
-		case i == d.agentIdx && d.field == fieldAgent:
-			agentParts = append(agentParts, lipgloss.NewStyle().Reverse(true).Foreground(colAccent).Render(" "+a.Name+" "))
-		case i == d.agentIdx:
-			agentParts = append(agentParts, lipgloss.NewStyle().Reverse(true).Render(" "+a.Name+" "))
-		default:
-			agentParts = append(agentParts, stMuted.Render(" "+a.Name+" "))
+	choices := func(names []string, sel int, focused bool) string {
+		var parts []string
+		for i, n := range names {
+			switch {
+			case i == sel && focused:
+				parts = append(parts, lipgloss.NewStyle().Reverse(true).Foreground(colAccent).Render(" "+n+" "))
+			case i == sel:
+				parts = append(parts, lipgloss.NewStyle().Reverse(true).Render(" "+n+" "))
+			default:
+				parts = append(parts, stMuted.Render(" "+n+" "))
+			}
 		}
+		return strings.Join(parts, " ")
+	}
+	ok := lipgloss.NewStyle().Foreground(colIdle).Render("✓")
+	bad := lipgloss.NewStyle().Foreground(colError)
+
+	var agentNames []string
+	for _, a := range d.agents {
+		agentNames = append(agentNames, a.Name)
 	}
 	agentHint := ""
 	if d.field == fieldAgent {
-		agentHint = stMuted.Render("  ←/→ change · ↓ back to folder")
+		agentHint = stMuted.Render("  ←/→ change")
+	}
+	out := []string{"", row(fieldAgent, "Agent", choices(agentNames, d.agentIdx, d.field == fieldAgent)+agentHint)}
+
+	// Folder: the box while it's focused, with its list under it, else
+	// what it holds and whether it's there.
+	if d.field == fieldFolder {
+		out = append(out, row(fieldFolder, "Folder", d.dir.View()))
+		out = append(out, m.renderSuggestions(w)...)
+	} else {
+		v := d.dir.Value()
+		if strings.TrimSpace(v) == "" {
+			v = displayPath(d.cwd) + stMuted.Render("  the current folder")
+		}
+		t := d.target()
+		mark := ok + stMuted.Render("  not git")
+		switch {
+		case !isDir(t):
+			mark = bad.Render("✗ not found")
+		case inGitRepo(t):
+			mark = ok + stMuted.Render("  in git")
+		}
+		out = append(out, row(fieldFolder, "Folder", v+"  "+mark))
 	}
 
-	out := []string{
-		"",
-		fit(" "+label(fieldAgent, "Agent ")+"  "+strings.Join(agentParts, " ")+agentHint, w),
-		"",
-		fit(" "+label(fieldFolder, "Folder")+"  "+d.dir.View(), w),
-	}
-	if d.field != fieldRepo {
-		out = append(out, m.renderDialogPicker(w)...)
-	}
-	if d.showRepo() {
-		out = append(out, "", fit(" "+label(fieldRepo, "Repo  ")+"  "+d.repo.View(), w))
-		if d.field == fieldRepo {
-			out = append(out, m.renderDialogPicker(w)...)
+	// Repo: dimmed with the reason when the folder is in git.
+	switch {
+	case !d.applies(fieldRepo):
+		out = append(out, row(fieldRepo, "Repo", stMuted.Render(d.notApplied(fieldRepo))))
+	case d.field == fieldRepo:
+		out = append(out, row(fieldRepo, "Repo", d.repo.View()))
+		out = append(out, m.renderSuggestions(w)...)
+	case cleanPath(d.repo.Value()) == "":
+		out = append(out, row(fieldRepo, "Repo", stMuted.Render(d.repo.Placeholder)))
+	default:
+		r := d.repoTarget()
+		mark := ok
+		if !isDir(r) || !inGitRepo(r) {
+			mark = bad.Render("✗ not a git repo")
+		} else if !d.repoSet {
+			mark += stMuted.Render("  used with " + sessionName(d.target()) + " last time")
 		}
+		out = append(out, row(fieldRepo, "Repo", d.repo.Value()+"  "+mark))
 	}
-	repo := d.gitRepo()
-	if repo != "" {
+
+	if repo := d.gitRepo(); repo == "" {
+		out = append(out, row(fieldWorktree, "Worktree", stMuted.Render(d.notApplied(fieldWorktree))))
+	} else {
 		on := lipgloss.NewStyle().Reverse(true).Render(" on ") + stMuted.Render("  off ")
 		if !d.worktree {
 			on = stMuted.Render(" on  ") + lipgloss.NewStyle().Reverse(true).Render(" off ")
 		}
 		if d.field == fieldWorktree {
-			on = lipgloss.NewStyle().Foreground(colAccent).Render(on)
+			on = accent.Render(on)
 		}
-		what := stMuted.Render("  same folder, no new branch")
+		what := stMuted.Render("  same folder, no new branch (ctrl+t)")
 		if d.worktree {
-			what = stMuted.Render("  a new branch and folder for ") + sessionName(repo) + stMuted.Render(" (ctrl+t)")
-		} else {
-			what += stMuted.Render(" (ctrl+t)")
+			what = stMuted.Render("  a new branch and folder for ") + sessionName(repo) +
+				stMuted.Render(" in ") + displayPath(worktreeRoot(worktreeSettings, repoRootGuess(repo))) + stMuted.Render(`\<new name> (ctrl+t)`)
 		}
-		out = append(out, "", fit(" "+label(fieldWorktree, "Worktree")+" "+on+what, w))
+		out = append(out, row(fieldWorktree, "Worktree", on+what))
 	}
 
 	if len(d.groupNames) > 0 {
-		var parts []string
+		names := make([]string, len(d.groupNames))
 		for i, g := range d.groupNames {
-			name := g
+			names[i] = g
 			if g == "" {
-				name = noGroupName
-			}
-			switch {
-			case i == d.groupIdx && d.field == fieldGroup:
-				parts = append(parts, lipgloss.NewStyle().Reverse(true).Foreground(colAccent).Render(" "+name+" "))
-			case i == d.groupIdx:
-				parts = append(parts, lipgloss.NewStyle().Reverse(true).Render(" "+name+" "))
-			default:
-				parts = append(parts, stMuted.Render(" "+name+" "))
+				names[i] = noGroupName
 			}
 		}
 		hint := ""
 		if d.field == fieldGroup {
 			hint = stMuted.Render("  ←/→ change")
 		}
-		out = append(out, "", fit(" "+label(fieldGroup, "Group ")+"  "+strings.Join(parts, " ")+hint, w))
+		out = append(out, row(fieldGroup, "Group", choices(names, d.groupIdx, d.field == fieldGroup)+hint))
 	}
 
-	// Exactly where the session will start. While browsing for it, the
-	// folder that . would pick.
-	target := d.target()
-	if d.browse != nil && d.field == fieldFolder {
-		target = d.browse.dir
+	name := "Start"
+	if d.field == fieldStart {
+		name = "[Start]"
 	}
-	mark := lipgloss.NewStyle().Foreground(colIdle).Render("✓")
-	if fi, err := os.Stat(target); err != nil || !fi.IsDir() {
-		mark = lipgloss.NewStyle().Foreground(colError).Render("✗ not found")
-	}
-	out = append(out, "", fit(stMuted.Render("   Start in  ")+displayPath(target)+"  "+mark, w))
-	if r := d.repoTarget(); d.showRepo() && r != "" {
-		rmark := lipgloss.NewStyle().Foreground(colIdle).Render("✓")
-		if !isDir(r) || !inGitRepo(r) {
-			rmark = lipgloss.NewStyle().Foreground(colError).Render("✗ not a git repo")
-		}
-		out = append(out, fit(stMuted.Render("   Code repo ")+displayPath(r)+"  "+rmark, w))
-	}
-	if d.useWorktree() {
-		out = append(out, fit(stMuted.Render("   Worktree  in ")+displayPath(worktreeRoot(worktreeSettings, repoRootGuess(repo)))+stMuted.Render(`\<new name>`), w))
-	}
-	hint := "   tab complete · ↑↓ choose · ctrl+b browse · ctrl+w up · ctrl+t worktree · enter start · esc cancel"
-	if d.browse != nil {
-		hint = browseHint
+	out = append(out, row(fieldStart, name, d.startSummary()))
+
+	hint := "   shift+enter start now · enter next · tab complete · → into · ← up · ctrl+p places · esc cancel"
+	switch d.field {
+	case fieldAgent, fieldGroup:
+		hint = "   shift+enter start now · enter next · ←/→ change · shift+tab back · esc cancel"
+	case fieldWorktree:
+		hint = "   shift+enter start now · enter next · ←/→ on or off · shift+tab back · esc cancel"
+	case fieldStart:
+		hint = "   enter start · shift+tab back · esc cancel"
 	}
 	out = append(out, "", fit(stMuted.Render(hint), w))
 	if d.err != "" {
-		out = append(out, "", fit(lipgloss.NewStyle().Foreground(colError).Render("   "+displayPathsIn(d.err)), w))
+		out = append(out, "", fit(bad.Render("   "+displayPathsIn(d.err)), w))
 	}
 	return out
 }
 
-// renderDialogPicker is what shows under the focused picker: its suggestions,
-// or the folder browser while it's open.
-func (m *model) renderDialogPicker(w int) []string {
-	if m.dialog.browse != nil {
-		return m.renderBrowse(w)
+// startSummary is the Start row: what will start and where, such as
+// "claude in S:\src\plans, worktree of cli, group cli", and what's wrong
+// if it can't.
+func (d *newDialog) startSummary() string {
+	bad := lipgloss.NewStyle().Foreground(colError)
+	t := d.target()
+	s := d.agents[d.agentIdx].Name + stMuted.Render(" in ") + displayPath(t)
+	r := ""
+	if d.applies(fieldRepo) {
+		r = d.repoTarget()
 	}
-	return m.renderSuggestions(w)
+	switch {
+	case d.useWorktree():
+		s += stMuted.Render(", worktree of ") + sessionName(d.gitRepo())
+	case r != "":
+		s += stMuted.Render(", code repo ") + sessionName(r)
+	}
+	if g := d.group(); g != "" {
+		s += stMuted.Render(", group ") + g
+	}
+	switch {
+	case !isDir(t):
+		s += "  " + bad.Render("✗ folder not found")
+	case r != "" && (!isDir(r) || !inGitRepo(r)):
+		s += "  " + bad.Render("✗ the code repo isn't a git repo")
+	}
+	return s
 }
 
-// renderSuggestions lists the focused picker's matching folders, indented
-// under it.
+// renderSuggestions lists the focused picker's folders, indented under it.
+// An empty box's list has a heading over its recent folders and over its
+// places. A place shows only its name: an alias's prefix is what it hides
+// (as on the config screen), and ~ hides the user name.
 func (m *model) renderSuggestions(w int) []string {
 	d := m.dialog
 	var out []string
@@ -840,20 +883,36 @@ func (m *model) renderSuggestions(w int) []string {
 	if len(d.sugg) == 0 {
 		out = append(out, fit(stMuted.Render(indent+"no matching folders"), w))
 	}
+	empty := strings.TrimSpace(d.input().Value()) == ""
 	for i, sg := range d.sugg {
 		if sg.Jump {
 			out = append(out, fit(renderJumpRow(indent, sg, i == d.hi, w), w))
 			continue
 		}
+		if empty && (i == 0 || d.sugg[i-1].Recent != sg.Recent) {
+			heading := "places"
+			if sg.Recent {
+				heading = "recent"
+			}
+			out = append(out, fit(stMuted.Render(indent+heading), w))
+		}
 		// Folders in the listed directory show just their name; recent
 		// folders show their full path (with its alias or ~, displayPath).
 		path := filepath.Base(sg.Path) + `\`
 		tag := ""
-		if sg.Recent {
-			tag = "  recent"
+		switch {
+		case sg.This:
+			path = "this folder"
+			tag = "  " + displayPath(withSep(sg.Path))
+		case sg.Place != "":
+			path = sg.Place + `\`
+		case sg.Recent:
 			path = displayPath(sg.Path)
+			if !empty {
+				tag = "  recent"
+			}
 		}
-		avail := w - len(indent) - 3 - len(tag)
+		avail := w - len(indent) - 3 - ansi.StringWidth(tag)
 		if ansi.StringWidth(path) > avail && avail > 4 {
 			path = "…" + path[len(path)-avail+1:]
 		}
@@ -909,7 +968,10 @@ func (m *model) renderFooter(w int) string {
 	case focusPad:
 		return fit(m.padFooter(w), w)
 	case focusDialog:
-		help = " enter start · esc cancel · F1 help"
+		help = " shift+enter start · enter next · esc cancel · F1 help"
+		if m.dialog != nil && m.dialog.field == fieldStart {
+			help = " enter start · shift+tab back · esc cancel · F1 help"
+		}
 	case focusConfig:
 		help = footerOnly(helpConfig, "")
 		if m.cfg != nil && m.cfg.form != nil {

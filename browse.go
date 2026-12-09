@@ -1,144 +1,123 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 )
 
-// The folder browser: ctrl+b in a folder box of the new-session dialog
-// lists the folders (only folders) in one directory, starting at the typed
-// path or the current directory. ↑/↓ move, → or enter goes into the
-// highlighted folder, ← or backspace (or the .. row at the top) goes up,
-// typing filters the list,
-// . (with no filter) or ctrl+enter picks the directory being shown, and
-// esc goes back to the box with its text unchanged.
+// Browsing inside the new-session dialog's folder list, and its places.
+//
+// → (or ctrl+b) on a highlighted folder puts "folder\" in the box, so the
+// list shows its subfolders, with "this folder" first and highlighted:
+// enter or shift+enter takes it. ← goes up a level, with the folder we came
+// from highlighted; at a place or a drive root it goes back to the list an
+// empty box shows. Typed letters filter, as in any path.
+//
+// With the box empty, the list shows recent folders, then the places: every
+// [[paths.alias]] by name, with its real folder beside it, then ~. ctrl+p
+// shows only the places. → on a place lists its subfolders (the box shows
+// "alias\"), and enter takes the place itself.
 
-const browseRows = 8 // folders shown at a time
+const (
+	maxRecentInList = 5  // recent folders in the empty box's list
+	maxEmptyList    = 10 // recent folders and places in it
+)
 
-const parentRow = ".." // the first row, unless at a drive root or filtering
-
-type folderBrowser struct {
-	dir    string
-	names  []string // the folders in dir, sorted
-	filter string
-	hi     int // in shown()
-	top    int // first row shown
-	list   func(string) []string
-}
-
-func newFolderBrowser(dir string, list func(string) []string) *folderBrowser {
-	b := &folderBrowser{list: list}
-	b.enter(dir, "")
-	return b
-}
-
-// enter shows dir, with the folder named sel highlighted if it's there.
-func (b *folderBrowser) enter(dir, sel string) {
-	b.dir = dir
-	b.filter = ""
-	b.names = nil
-	for _, n := range b.list(dir) {
-		if !strings.HasPrefix(n, ".") && !strings.HasPrefix(n, "$") {
-			b.names = append(b.names, n)
+// places are the starting points an empty box lists: the path aliases in
+// the order the config file has them, then the home folder. Missing
+// folders are left out.
+func places() []folderSuggestion {
+	aliases := slices.Clone(pathAliases)
+	slices.SortStableFunc(aliases, func(a, b pathAlias) int { return a.order - b.order })
+	var out []folderSuggestion
+	seen := map[string]bool{}
+	add := func(path, name string) {
+		if path == "" || seen[dirKey(path)] || !isDir(path) {
+			return
 		}
+		seen[dirKey(path)] = true
+		out = append(out, folderSuggestion{Path: path, Place: name})
 	}
-	sort.SliceStable(b.names, func(i, j int) bool { return strings.ToLower(b.names[i]) < strings.ToLower(b.names[j]) })
-	b.hi, b.top = 0, 0
-	if b.hasParent() && len(b.names) > 0 {
-		b.hi = 1 // the first folder, not ..
+	for _, a := range aliases {
+		add(a.prefix, a.name)
 	}
-	for i, n := range b.shown() {
-		if sel != "" && n != parentRow && strings.EqualFold(n, sel) {
-			b.hi = i
-		}
-	}
-	b.scroll()
-}
-
-// hasParent is whether dir has a folder above it (it isn't a drive root).
-func (b *folderBrowser) hasParent() bool {
-	return filepath.Dir(b.dir) != b.dir
-}
-
-// shown is the folders that match the filter: prefix matches first, then
-// substrings, then letters in order (matchScore), each by name.
-func (b *folderBrowser) shown() []string {
-	if b.filter == "" {
-		if b.hasParent() {
-			return append([]string{parentRow}, b.names...)
-		}
-		return b.names
-	}
-	type scored struct {
-		name  string
-		score int
-	}
-	var ms []scored
-	for _, n := range b.names {
-		if s := matchScore(n, b.filter); s > 0 {
-			ms = append(ms, scored{n, s})
-		}
-	}
-	sort.SliceStable(ms, func(i, j int) bool { return ms[i].score > ms[j].score })
-	out := make([]string, len(ms))
-	for i, m := range ms {
-		out[i] = m.name
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		add(cleanPrefix(home), "~")
 	}
 	return out
 }
 
-func (b *folderBrowser) move(delta int) {
-	n := len(b.shown())
-	b.hi = max(0, min(n-1, b.hi+delta))
-	b.scroll()
+// emptySuggestions is the list for an empty box: recent folders, then the
+// places, or only the places (ctrl+p).
+func (d *newDialog) emptySuggestions() []folderSuggestion {
+	var out []folderSuggestion
+	if !d.placesOnly {
+		for _, r := range d.recents {
+			if len(out) == maxRecentInList {
+				break
+			}
+			out = append(out, folderSuggestion{Path: r, Recent: true})
+		}
+	}
+	out = append(out, places()...)
+	if len(out) > maxEmptyList && !d.placesOnly {
+		out = out[:maxEmptyList]
+	}
+	return out
 }
 
-func (b *folderBrowser) scroll() {
-	if b.hi < b.top {
-		b.top = b.hi
-	}
-	if b.hi >= b.top+browseRows {
-		b.top = b.hi - browseRows + 1
-	}
-	b.top = max(b.top, 0)
+// isPlace reports whether p is one of the places.
+func isPlace(p string) bool {
+	return slices.ContainsFunc(places(), func(pl folderSuggestion) bool { return dirKey(pl.Path) == dirKey(p) })
 }
 
-func (b *folderBrowser) setFilter(f string) {
-	b.filter = f
-	b.hi, b.top = 0, 0
+// thisFolder is the first row of a listed folder ("C:\src\"): the folder
+// itself, so enter takes it.
+func thisFolder(input, cwd string) (folderSuggestion, bool) {
+	if !endsWithSep(strings.TrimSpace(input)) {
+		return folderSuggestion{}, false
+	}
+	p := resolvePath(input, cwd)
+	if !isDir(p) {
+		return folderSuggestion{}, false
+	}
+	return folderSuggestion{Path: p, This: true}, true
 }
 
-// up goes to the parent folder, with the one we came from highlighted.
-func (b *folderBrowser) up() {
-	parent := filepath.Dir(b.dir)
-	if parent == b.dir {
-		return // a drive root
+// into lists the folder p: the box gets "p\" and "this folder" is
+// highlighted.
+func (d *newDialog) into(p string) {
+	d.setInput(displayInput(withSep(p)))
+	if len(d.sugg) > 0 && d.sugg[0].This {
+		d.hi = 0
 	}
-	b.enter(parent, filepath.Base(b.dir))
 }
 
-// highlighted is the highlighted folder's path, or "".
-func (b *folderBrowser) highlighted() string {
-	s := b.shown()
-	if b.hi < 0 || b.hi >= len(s) {
-		return ""
-	}
-	if s[b.hi] == parentRow {
-		return filepath.Dir(b.dir)
-	}
-	return filepath.Join(b.dir, s[b.hi])
-}
-
-// browseStart is where ctrl+b starts: the highlighted suggestion, the
-// typed folder, the folder a typed path is in, or the current directory.
-func (d *newDialog) browseStart() string {
+// intoHighlighted is → and ctrl+b: into the highlighted folder. ctrl+b
+// (orTyped) with nothing highlighted goes into the typed folder, the one a
+// typed path is in, or the current directory. It reports whether it
+// handled the key.
+func (d *newDialog) intoHighlighted(orTyped bool) bool {
 	if d.hi >= 0 && d.hi < len(d.sugg) {
-		return d.sugg[d.hi].Path
+		if !d.sugg[d.hi].This { // "this folder" is already listed
+			d.into(d.sugg[d.hi].Path)
+		}
+		return true
 	}
+	if orTyped {
+		d.into(d.browseStart())
+		return true
+	}
+	return false
+}
+
+// browseStart is where ctrl+b goes with nothing highlighted: the typed
+// folder, the folder a typed path is in, or the current directory.
+func (d *newDialog) browseStart() string {
 	v := d.input().Value()
 	if strings.TrimSpace(v) == "" || isJumpQuery(v) {
 		return d.cwd
@@ -153,120 +132,136 @@ func (d *newDialog) browseStart() string {
 	return d.cwd
 }
 
-func (d *newDialog) openBrowse() {
-	d.browse = newFolderBrowser(d.browseStart(), d.lister.list)
+// canGoUp reports whether ← means up a level: a folder is listed (the box
+// ends with \) and something is highlighted or the cursor is at the end.
+// Otherwise ← moves the cursor.
+func (d *newDialog) canGoUp() bool {
+	in := d.input()
+	if !endsWithSep(strings.TrimSpace(in.Value())) {
+		return false
+	}
+	return d.hi >= 0 || in.Position() >= len([]rune(in.Value()))
+}
+
+// up is ← in a listed folder: its parent, with the folder we came from
+// highlighted. From a place or a drive root, back to the empty box's list,
+// with the place highlighted.
+func (d *newDialog) up() {
+	p := resolvePath(d.input().Value(), d.cwd)
+	if parent := filepath.Dir(p); isPlace(p) || parent == p {
+		d.setInput("")
+	} else {
+		d.setInput(displayInput(withSep(parent)))
+	}
+	for i, s := range d.sugg {
+		if !s.This && dirKey(s.Path) == dirKey(p) {
+			d.hi = i
+			break
+		}
+	}
+}
+
+// togglePlaces is ctrl+p: only the places, with the box emptied, or back
+// to the whole list.
+func (d *newDialog) togglePlaces() {
+	only := !d.placesOnly
+	d.setInput("")
+	d.placesOnly = only
+	d.refresh()
+	if only && len(d.sugg) > 0 {
+		d.hi = 0
+	}
+}
+
+// completeTab is tab: the highlighted (or first) folder, completed with a
+// \ so the list shows what's inside it. Not "this folder": tab goes on to
+// the first subfolder.
+func (d *newDialog) completeTab() {
+	i := d.hi
+	if i < 0 || i >= len(d.sugg) || d.sugg[i].This {
+		i = slices.IndexFunc(d.sugg, func(s folderSuggestion) bool { return !s.This })
+	}
+	if i >= 0 {
+		d.setInput(displayInput(withSep(d.sugg[i].Path)))
+	}
+}
+
+// jumpToStart is whether enter on Folder goes straight to Start when
+// nothing below needs attention (needsAttention).
+const jumpToStart = true
+
+// accept is enter on Folder or Repo: the highlighted suggestion goes into
+// the box (otherwise it keeps what's typed), then on to the next row, or
+// from Folder to Start when nothing below needs attention. A folder that
+// isn't there, or a repo that isn't git, stays put and says so.
+func (d *newDialog) accept() tea.Cmd {
+	if d.hi >= 0 && d.hi < len(d.sugg) {
+		in := d.input()
+		in.SetValue(displayInput(d.sugg[d.hi].Path))
+		in.CursorEnd()
+		if d.field == fieldRepo {
+			d.repoSet = true
+		}
+	}
+	d.hi = -1
+	d.placesOnly = false
+	if d.field == fieldFolder {
+		if t := d.target(); !isDir(t) {
+			d.err = "Folder not found: " + t
+			d.refresh()
+			return nil
+		}
+		d.err = ""
+		d.syncRepo()
+		if jumpToStart && !d.needsAttention() {
+			return d.setField(fieldStart)
+		}
+		return d.moveField(1)
+	}
+	if r := d.repoTarget(); r != "" && (!isDir(r) || !inGitRepo(r)) {
+		d.err = "Not a git repo: " + r
+		d.refresh()
+		return nil
+	}
 	d.err = ""
+	return d.moveField(1)
 }
 
-// browseUpdate handles a message while the browser is open. A paste
-// filters, like typing.
-func (d *newDialog) browseUpdate(msg tea.Msg) tea.Cmd {
-	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
-		return d.browseKey(msg)
-	case tea.PasteMsg:
-		line, _, _ := strings.Cut(msg.Content, "\n")
-		d.browse.setFilter(d.browse.filter + strings.TrimSpace(line))
+// needsAttention reports whether a row below Folder wants a look before
+// starting: the Repo row, when it applies and holds something that isn't a
+// git repo, or is empty for a folder not used before (so nobody left it
+// empty last time). Worktree and Group always have a value.
+func (d *newDialog) needsAttention() bool {
+	if !d.applies(fieldRepo) {
+		return false
 	}
-	return nil
+	if r := d.repoTarget(); r != "" {
+		return !isDir(r) || !inGitRepo(r)
+	}
+	t := d.target()
+	return !slices.ContainsFunc(d.recents, func(r string) bool { return dirKey(r) == dirKey(t) })
 }
 
-// browseKey is a key in the browser.
-func (d *newDialog) browseKey(k tea.KeyPressMsg) tea.Cmd {
-	b := d.browse
-	pick := func(p string) tea.Cmd {
-		d.browse = nil
-		d.setInput(displayInput(withSep(p)))
-		return nil
+// applies reports whether a row can be used: Repo only when the folder
+// isn't in git, Worktree only when there's a repo. A row that doesn't
+// apply is dimmed, says why (notApplied) and is skipped.
+func (d *newDialog) applies(f int) bool {
+	switch f {
+	case fieldRepo:
+		return !d.folderIsGit()
+	case fieldWorktree:
+		return d.gitRepo() != ""
 	}
-	switch k.String() {
-	case "esc":
-		d.browse = nil
-		return nil
-	case "up":
-		b.move(-1)
-	case "down":
-		b.move(1)
-	case "pgup":
-		b.move(-browseRows)
-	case "pgdown":
-		b.move(browseRows)
-	case "home":
-		b.move(-len(b.names))
-	case "end":
-		b.move(len(b.names))
-	case "right", "enter":
-		if k.String() == "enter" && len(b.names) == 0 && b.filter == "" {
-			return pick(b.dir) // nothing inside: enter takes this one
-		}
-		if s := b.shown(); b.hi < len(s) && s[b.hi] == parentRow {
-			b.up()
-		} else if p := b.highlighted(); p != "" {
-			b.enter(p, "")
-		}
-	case "left":
-		b.up()
-	case "backspace":
-		if b.filter != "" {
-			r := []rune(b.filter)
-			b.setFilter(string(r[:len(r)-1]))
-		} else {
-			b.up()
-		}
-	case "ctrl+enter", "ctrl+j":
-		return pick(b.dir)
-	case ".":
-		if b.filter == "" {
-			return pick(b.dir)
-		}
-		b.setFilter(b.filter + ".")
-	default:
-		if k.Text != "" && k.Mod&^(tea.ModShift|tea.ModCapsLock|tea.ModNumLock) == 0 {
-			b.setFilter(b.filter + k.Text)
-		}
-	}
-	return nil
+	return true
 }
 
-// renderBrowse is the browser, shown under the box it was opened from.
-func (m *model) renderBrowse(w int) []string {
-	b := m.dialog.browse
-	const indent = "             "
-	head := stMuted.Render(indent+"Browse ") + displayPath(withSep(b.dir))
-	if b.filter != "" {
-		head += stMuted.Render("  filter ") + lipgloss.NewStyle().Foreground(colAccent).Render(b.filter)
+// notApplied is why a row doesn't apply.
+func (d *newDialog) notApplied(f int) string {
+	switch f {
+	case fieldRepo:
+		return "— the folder is in git"
+	case fieldWorktree:
+		return "— needs a git folder or a code repo"
 	}
-	out := []string{fit(head, w)}
-	shown := b.shown()
-	if len(b.names) == 0 || len(shown) == 0 {
-		msg := "no folders here: . or enter picks this one"
-		if b.filter != "" {
-			msg = "no matching folders"
-		}
-		out = append(out, fit(stMuted.Render(indent+"  "+msg), w))
-	}
-	end := min(len(shown), b.top+browseRows)
-	for i := b.top; i < end; i++ {
-		name := shown[i] + `\`
-		if shown[i] == parentRow {
-			name = parentRow + stMuted.Render("  up to "+displayPath(withSep(filepath.Dir(b.dir))))
-		}
-		line := indent + "  " + name
-		style := lipgloss.NewStyle()
-		if i == b.hi {
-			line = indent + lipgloss.NewStyle().Foreground(colAccent).Render("▸ ") + name
-			style = style.Bold(true)
-		}
-		more := ""
-		switch {
-		case i == b.top && b.top > 0:
-			more = stMuted.Render("  ↑ more")
-		case i == end-1 && end < len(shown):
-			more = stMuted.Render("  ↓ more")
-		}
-		out = append(out, fit(style.Render(line)+more, w))
-	}
-	return out
+	return ""
 }
-
-const browseHint = "   ↑↓ choose · → or enter open · ← or .. up · type to filter · . pick this folder · esc back"
