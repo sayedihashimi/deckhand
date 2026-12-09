@@ -305,7 +305,7 @@ Modified keys that plain terminal input can't express, such as shift+enter (a ne
 - **Dragging a session in the list:** press on it and move the pointer to reorder it. A line shows where it will land: on the top of a session it goes above it, on the bottom line below. Releasing moves it there and saves the order, as shift+↑/↓ does (with a filter on, positions count only the sessions you can see). Holding the pointer on the list's header or its last row scrolls the list. `esc`, or releasing over the terminal, cancels. With groups, drag sessions into, out of and between groups, and drag a group's header to move the group (see [Groups](#groups)).
 - **Clicking a group's ▾/▸:** folds or unfolds it.
 - **Clicking in the color picker (`C`):** a color applies it, the hex box starts typing there, and a click outside closes the picker.
-- **In the scratch pad:** a click places the cursor, dragging selects, a double click selects a word and the wheel scrolls it. A right-click pastes the clipboard at the cursor, in place of the selection, as it does in a terminal set to paste on right-click (because deckhand reports the mouse, the terminal sends deckhand the click instead of pasting). Mouse events over the pad don't reach the agent.
+- **In the scratch pad:** a click places the cursor, dragging selects, a double click selects a word and the wheel scrolls it. A drag's selection and a double click's word are copied to the clipboard (see [Scratch pad](#scratch-pad)), because the terminal can't copy on select while deckhand has the mouse. A right-click pastes the clipboard at the cursor, in place of the selection, as it does in a terminal set to paste on right-click (because deckhand reports the mouse, the terminal sends deckhand the click instead of pasting). Mouse events over the pad don't reach the agent.
 - **Selecting text:** deckhand uses mouse reporting, so in Windows Terminal hold **shift** while dragging.
 
 ### New session dialog
@@ -691,7 +691,7 @@ Each session has a scratch pad: a small text editor for notes about that session
 | ctrl+enter (or alt+enter) | Send the selection, or the whole pad if nothing is selected, then press Enter. Focus stays in the pad. Sending the whole pad clears it for the next prompt, and `ctrl+z` brings the text back; a selection stays where it is |
 | ctrl+l | Clear the selection, or the whole pad if nothing is selected. `ctrl+z` brings it back. In the terminal, `ctrl+l` goes to the agent as usual |
 | ctrl+z / ctrl+y | Undo and redo. Typing is undone a word at a time; a clear is one step |
-| ctrl+c, ctrl+x, ctrl+v | Copy and cut the selection, paste. `shift+insert`, `ctrl+shift+v` and a right-click paste too. `ctrl+a` selects everything |
+| ctrl+c, ctrl+x, ctrl+v | Copy and cut the selection, paste. `ctrl+insert` copies and `shift+delete` cuts too, and `shift+insert`, `ctrl+shift+v` and a right-click paste. `ctrl+a` selects everything. A mouse selection is copied without `ctrl+c` (below) |
 | arrows, home/end, PgUp/PgDn | Move. With ctrl: by word, or to the start or end of the pad. With shift: select |
 | ctrl+backspace, ctrl+delete | Delete a word |
 | ctrl+o | Open the pad's file in your editor (below) |
@@ -701,6 +701,7 @@ Each session has a scratch pad: a small text editor for notes about that session
 
 - **Sending** pastes the text into the session and presses Enter. When the program has turned on bracketed paste (Claude has), the text goes in as one paste, so a prompt of several lines arrives as one message; otherwise it's typed as it is, and each line ends with Enter. It sends mid-turn too: Claude queues it, as it does what you type. An exited session isn't sent anything: the footer says `session has exited · ⏎ resume first`.
 - **Clearing:** once the whole pad is sent, or `ctrl+l` empties it, the pad says `Sent to the agent · ctrl+z restores the text` or `Cleared · ctrl+z restores the text` until you type, paste or undo. The empty pad is saved like any other edit, so its file goes and ✎ leaves the session's row, and `ctrl+z` saves the text again. Undo isn't kept after a restart, so the text can't be brought back then.
+- **Copying:** a mouse selection is copied to the clipboard as soon as it ends, as a terminal copies on select: when you let go after dragging, and when a double click selects a word. A plain click copies nothing. A keyboard selection (`shift`+arrows, `ctrl+a`) isn't copied until you press `ctrl+c`, as in an editor. After a copy (or a cut) the footer says `Copied 12 chars`; if the clipboard can't be written, it says why, and `ctrl+x` leaves the text in the pad. Copied text has Windows line ends (CRLF), so its line breaks survive a paste into Notepad or another app, and pasting it back into the pad or a session doesn't double them. `[pad] copy_on_select = false` turns copying on select off.
 - **Pasting** works however your terminal pastes: its own paste (Windows Terminal's `ctrl+v`, WezTerm's `ctrl+shift+v`), `ctrl+v` or `shift+insert` when the terminal passes them on, or a right-click. A paste goes in at the cursor, in place of the selection, and `ctrl+z` undoes it in one step. Windows line ends (CRLF) become single line breaks. When the clipboard has no text, the footer says so.
 - **ctrl+enter** needs a terminal that reports it: Windows Terminal and WezTerm do (see [Inside a session](#inside-a-session)). Elsewhere, use alt+enter.
 - **Your editor:** `ctrl+o` saves the pad and opens its file with the editor `o` uses (`[open] editor`, else VS Code, else Notepad), with the file's path in place of `{dir}`. When the file changes, deckhand reloads the pad; `ctrl+z` brings back what the pad had before.
@@ -710,8 +711,9 @@ Each session has a scratch pad: a small text editor for notes about that session
 
 ```toml
 [pad]
-key    = "f6"   # opens the pad or moves to it, and closes it from the pad; not a [list] key or F1
-height = 0.33   # a share of the rows, or a number of lines such as 12
+key            = "f6"   # opens the pad or moves to it, and closes it from the pad; not a [list] key or F1
+height         = 0.33   # a share of the rows, or a number of lines such as 12
+copy_on_select = true   # copy a mouse selection when the drag ends or on a double click
 ```
 
 Gemini CLI uses F6, so set another `key` if you run it.

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 	"unicode"
@@ -12,16 +13,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The clipboard, for ctrl+c, ctrl+x and pasting in the pad. Unit tests
-// replace them; e2e tests set DECKHAND_TEST_CLIPBOARD to a file that stands
-// in for it.
+// The clipboard, for copying (ctrl+c, ctrl+x and copy on select) and
+// pasting in the pad. Unit tests replace them; e2e tests set
+// DECKHAND_TEST_CLIPBOARD to a file that stands in for it.
 var (
-	padClipboardWrite = func(s string) {
+	padClipboardWrite = func(s string) error {
 		if p := os.Getenv("DECKHAND_TEST_CLIPBOARD"); p != "" {
-			_ = os.WriteFile(p, []byte(s), 0o600)
-			return
+			return os.WriteFile(p, []byte(s), 0o600)
 		}
-		_ = clipboard.WriteAll(s)
+		return clipboard.WriteAll(s)
 	}
 	padClipboardRead = func() (string, error) {
 		if p := os.Getenv("DECKHAND_TEST_CLIPBOARD"); p != "" {
@@ -40,6 +40,20 @@ func padClipboardProblem(err error) string {
 		return "nothing to paste: the clipboard has no text"
 	}
 	return "Couldn't read the clipboard: " + err.Error()
+}
+
+// padCopyCRLF makes copied text use CRLF line ends, as Windows apps
+// expect; the pad itself keeps \n. Pasting it back doesn't double the line
+// breaks: the pad and the agent's pane make each CRLF one line end
+// (cleanPadText, clipboardPasteText).
+var padCopyCRLF = runtime.GOOS == "windows"
+
+// clipboardCopyText is the pad's text as it goes on the clipboard.
+func clipboardCopyText(s string) string {
+	if padCopyCRLF {
+		return strings.ReplaceAll(s, "\n", "\r\n")
+	}
+	return s
 }
 
 // padEditor is the scratch pad's text editor (pad.go): a multi-line editor
@@ -427,9 +441,9 @@ func (e *padEditor) vertical(dy int, sel bool) {
 	e.goal = goal
 }
 
-// editKey handles an editing or moving key; false if it isn't one. Copy
-// and cut use the clipboard (padClipboardWrite); pasting is padKey's, which
-// can say when the clipboard can't be read.
+// editKey handles an editing or moving key; false if it isn't one. The
+// clipboard keys (copy, cut and paste) are padKey's, which can say in the
+// footer what they did or why they couldn't.
 func (e *padEditor) editKey(k tea.KeyPressMsg) bool {
 	key := k.String()
 	sel := strings.Contains(key, "shift+")
@@ -478,7 +492,7 @@ func (e *padEditor) editKey(k tea.KeyPressMsg) bool {
 	return true
 }
 
-// changeKey handles the keys that change the text or the clipboard.
+// changeKey handles the keys that change the text.
 func (e *padEditor) changeKey(k tea.KeyPressMsg) bool {
 	switch key := k.String(); key {
 	case "enter", "shift+enter":
@@ -499,14 +513,6 @@ func (e *padEditor) changeKey(k tea.KeyPressMsg) bool {
 		e.Undo()
 	case "ctrl+y", "ctrl+shift+z":
 		e.Redo()
-	case "ctrl+c", "ctrl+insert":
-		if s := e.selectedText(); s != "" {
-			padClipboardWrite(s)
-		}
-	case "ctrl+x", "shift+delete":
-		if s := e.cut(); s != "" {
-			padClipboardWrite(s)
-		}
 	default:
 		if k.Text == "" || k.Mod&(tea.ModCtrl|tea.ModAlt) != 0 {
 			return false
