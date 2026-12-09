@@ -378,18 +378,21 @@ editor = 'code "{dir}"'
 	h.waitGone("last output", 3*time.Second)
 
 	// n on quiet-otter: the new-session dialog, for the plans notes folder
-	// (typed), with the cli repo it used last time and a worktree (ctrl+t).
+	// (typed, then enter), with the cli repo it used last time, so enter
+	// goes straight to Start, and a worktree (ctrl+t).
 	down(4)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	h.send("plans")
-	h.waitFor("Start in  "+plans, 5*time.Second)
-	h.waitFor("Worktree", 5*time.Second)
+	h.waitFor("in "+plans, 5*time.Second)
+	h.send("\r")
+	h.waitFor("› [Start]", 5*time.Second)
+	h.waitFor("used with plans last time", 5*time.Second)
 	h.send("\x14") // ctrl+t
 	h.waitFor("a new branch and folder for", 3*time.Second)
 	shot("new-session")
 	h.send("\x1b")
-	h.waitGone("Start in", 3*time.Second)
+	h.waitGone("start now", 3*time.Second)
 
 	// p on web: the question before pushing and opening a PR.
 	up(2)

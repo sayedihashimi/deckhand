@@ -61,8 +61,16 @@ func TestE2EInstances(t *testing.T) {
 		if i > 0 {
 			tmp.send("n")
 			tmp.waitFor("New session", 5*time.Second)
+			tmp.send(shiftEnter)
+		} else {
+			// The folder it was started from is filled in: enter takes it
+			// (a new folder, so on to Repo), enter on Repo, enter on Start.
+			tmp.send("\r")
+			tmp.waitFor("› Repo", 5*time.Second)
+			tmp.send("\r")
+			tmp.waitFor("› [Start]", 5*time.Second)
+			tmp.send("\r")
 		}
-		tmp.send("\r")
 		tmp.waitFor("PS ", 15*time.Second)
 		tmp.send(keyF5)
 		tmp.waitFor("n new", 5*time.Second)

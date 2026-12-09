@@ -42,13 +42,13 @@ func TestE2EDialogPastePath(t *testing.T) {
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.wtType("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	h.wtType("xq")
 	h.wtKey(vkUp, 0, wtEnhanced) // to the Agent row
 	time.Sleep(300 * time.Millisecond)
 	h.send("\x1b[200~\"" + dir + "\"\r\x1b[201~")
 	h.waitFor("pasted project", 5*time.Second)
-	h.wtKey(vkReturn, '\r', 0)
+	h.wtKey(vkReturn, '\r', wtShift) // shift+enter: start now
 	h.waitFor("keyapp ready", 10*time.Second)
 
 	deadline := time.Now().Add(10 * time.Second)

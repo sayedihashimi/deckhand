@@ -54,9 +54,9 @@ say hookapp done
 
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	h.send(dir)
-	h.send("\r")
+	h.send(shiftEnter)
 	h.waitFor("hookapp replied", 20*time.Second)
 	// Before the status line: the estimate from the transcript.
 	h.waitFor("~$0.01", 10*time.Second)

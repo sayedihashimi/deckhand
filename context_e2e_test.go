@@ -44,9 +44,9 @@ say hookapp next
 	h := startHarness(t, exe, envWith(home, path), t.TempDir())
 	h.waitFor("No sessions yet", 10*time.Second)
 	h.send("n")
-	h.waitFor("Start in", 5*time.Second)
+	h.waitFor("start now", 5*time.Second)
 	h.send(dir)
-	h.send("\r")
+	h.send(shiftEnter)
 	h.waitFor("hookapp full", 20*time.Second)
 	h.send(keyF5)
 	h.waitFor("85%", 10*time.Second)                    // the sidebar

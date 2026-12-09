@@ -19,7 +19,7 @@ func startWorktreeSessionE2E(t *testing.T, h *harness, home, log string) savedWo
 	h.waitFor("Worktree", 5*time.Second)
 	h.send("\x14") // ctrl+t
 	h.waitFor("a new branch and folder for", 3*time.Second)
-	h.send("\r")
+	h.send(shiftEnter)
 	waitLaunches(t, h, log, 1)
 	h.waitFor("argsapp done", 10*time.Second)
 	h.send("\x11")
