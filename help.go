@@ -149,7 +149,7 @@ var helpGroups = []helpGroup{
 		{keys: "ctrl+⏎ alt+⏎", desc: "send selection, or all and clear", match: []string{"ctrl+enter", "alt+enter", "ctrl+j"}, footer: "ctrl+enter send", short: "^⏎ send"},
 		{keys: "ctrl+l z y", desc: "clear selection or all; undo, redo", match: []string{"ctrl+l", "ctrl+z", "ctrl+y", "ctrl+shift+z"}, footer: "ctrl+l clear · ctrl+z undo", short: "^l clear"},
 		{keys: "ctrl+c x v a", desc: "copy, cut, paste (right-click), all", match: []string{"ctrl+c", "ctrl+insert", "ctrl+x", "shift+delete", "ctrl+v", "shift+insert", "ctrl+shift+v", "ctrl+a"}},
-		{keys: "arrows ctrl+⌫", desc: "move, delete; shift or drag selects", match: []string{
+		{keys: "arrows ctrl+⌫", desc: "move, delete; shift selects, drag copies", match: []string{
 			"left", "right", "up", "down", "home", "end", "pgup", "pgdown", "ctrl+left", "ctrl+right", "ctrl+home", "ctrl+end",
 			"enter", "shift+enter", "tab", "backspace", "shift+backspace", "ctrl+h", "delete", "ctrl+backspace", "alt+backspace", "ctrl+w", "ctrl+delete", "alt+delete"}},
 		{keys: "ctrl+o", desc: "open in your editor; reloads", match: []string{"ctrl+o"}, footer: "ctrl+o editor", short: "-"},

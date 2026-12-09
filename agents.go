@@ -270,11 +270,14 @@ const sampleConfig = `# deckhand agents: each [[agents]] entry shows up in the n
 # the list). key opens it from inside a session, or moves to it, and closes
 # it from the pad; it can't be a [list] key or F1. Gemini CLI uses F6, so
 # pick another key if you run it. height is the pad's share of the rows
-# (0.33) or a number of lines (12).
+# (0.33) or a number of lines (12). copy_on_select copies a mouse selection
+# in the pad to the clipboard when the drag ends, or on a double click, as
+# terminals do; a keyboard selection always waits for ctrl+c.
 #
 # [pad]
-# key    = "f6"               # the default; or "f7", ...
-# height = 0.33
+# key            = "f6"       # the default; or "f7", ...
+# height         = 0.33
+# copy_on_select = true
 
 # Each session's output (scrollback and screen) is saved to
 # %LOCALAPPDATA%\deckhand\sessions\<id>\screen.ans, so an exited session
