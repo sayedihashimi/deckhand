@@ -244,9 +244,8 @@ resume = "claude --resume {id}"
 	h.send("\r") // the folder is new: on to Repo
 	h.waitFor("› Repo", 3*time.Second)
 	h.send(clone)
-	h.waitFor(", code repo ", 3*time.Second) // the Start row
-	h.waitFor("Worktree   on   off", 3*time.Second)
-	h.send("\x14") // ctrl+t
+	h.waitFor("Worktree   on   off", 3*time.Second) // the repo is git (CI's long temp path cuts off the Start row)
+	h.send("\x14")                                  // ctrl+t
 	h.waitFor("a new branch and folder for api", 3*time.Second)
 	h.send(shiftEnter)
 	first := waitLaunches(t, h, log, 1)[0]
@@ -299,8 +298,7 @@ resume = "claude --resume {id}"
 	// on it without a worktree: Claude gets the repo itself.
 	h.send("n")
 	h.waitFor("start now", 5*time.Second)
-	h.waitFor(", code repo api", 3*time.Second)            // remembered for notes
-	h.waitFor("same folder, no new branch", 3*time.Second) // the worktree is off
+	h.waitFor("same folder, no new branch", 3*time.Second) // the remembered repo applies; the worktree is off
 	h.send(shiftEnter)
 	codeOnly := func(l argsLaunch, what string) {
 		t.Helper()
