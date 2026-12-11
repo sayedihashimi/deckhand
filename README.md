@@ -15,6 +15,7 @@ It runs your normal Windows `claude.exe` (and `codex`, `gemini`, `pwsh`, `cmd`) 
 - Claude sessions resume after a restart, and every session's last output is kept. `v` shows an exited Claude session's conversation, rendered like Claude shows it ([Resuming](#resuming), [Output after a restart](#output-after-a-restart)).
 - Open more windows while one is running, like Notepad: the first keeps the saved list, the others are temporary (`deckhand --temp`) ([More than one window](#more-than-one-window)).
 - Fork a Claude conversation to try another approach (`f`) ([Forking](#forking)).
+- Removed sessions go to an archive, and so do the conversations `R` replaces: bring one back with its conversation, notes and output (`x`, `A`) ([Archive](#archive)).
 - A scratch pad for each session, below its terminal: notes and prompts you draft while the agent works, saved to disk, sent into the session with ctrl+enter (`e`, `F6`) ([Scratch pad](#scratch-pad)).
 - Hide the list to give the session the full width (`F3`), and go back to it from a session with `F5` ([Hiding the session list](#hiding-the-session-list)).
 - Open a session's folder in your editor, Explorer or a new terminal tab (`o`, `O`, `t`) ([Opening a session's folder](#opening-a-sessions-folder)).
@@ -50,7 +51,7 @@ It runs your normal Windows `claude.exe` (and `codex`, `gemini`, `pwsh`, `cmd`) 
 - [Keys](#keys) · [The config screen](#the-config-screen) · [Custom agents](#custom-agents-your-own-scripts-and-profile-functions)
 - [Diff preview](#diff-preview) · [Worktree sessions](#worktree-sessions) · [Pull requests](#pull-requests) · [Merging](#merging)
 - [Groups](#groups) · [Colors](#colors) · [Hiding the session list](#hiding-the-session-list) · [Opening a session's folder](#opening-a-sessions-folder) · [Path aliases](#path-aliases)
-- [Resuming](#resuming) · [More than one window](#more-than-one-window) · [Forking](#forking) · [Scratch pad](#scratch-pad) · [Output after a restart](#output-after-a-restart)
+- [Resuming](#resuming) · [More than one window](#more-than-one-window) · [Forking](#forking) · [Archive](#archive) · [Scratch pad](#scratch-pad) · [Output after a restart](#output-after-a-restart)
 - [Build](#build) · [Debugging](#debugging)
 
 ## Getting started
@@ -273,8 +274,9 @@ Press `?` in the session list, or `F1` anywhere (also inside a session, the new-
 | r | Rename the session. On a group header: rename the group |
 | c | Config screen: agents, notifications, the session list, history and open commands (see [The config screen](#the-config-screen)) |
 | K | End the session's process (it stays in the list) |
-| R | Restart the session with a new conversation, in the same entry, after asking (`Y/n`: `enter` answers yes, `n` or `esc` cancels). A running session is ended first, as with `K`. It starts the way shift+enter does: Claude gets a new session ID and no `--resume`, and a custom agent runs its normal command, not its `resume` one. The entry keeps its place, group, color, scratch pad, and a worktree session its worktree and branch. Its saved last output, conversation view, cost and `forked_from` are cleared, and a name from Claude's title goes back to the folder's name and then follows the new conversation's title (a name you set with `r` is kept). The old Claude session ID is added to `previous_session_ids` in `sessions.json`; its transcript stays on disk, so `claude --resume` can still find it. Does nothing on a group header |
-| x (or delete) | End and remove the session, after asking (`Y/n`: `enter` answers yes, `n` or `esc` cancels). When its scratch pad has notes, they're kept in the archive, or `D` removes the session and deletes them (see [Scratch pad](#scratch-pad)). For a worktree session, its worktree and branch are removed too if the work is merged; otherwise you choose (see [Worktree sessions](#worktree-sessions)). On a group header: delete the group, after asking; its sessions move to "(no group)" and none are removed |
+| R | Restart the session with a new conversation, in the same entry, after asking (`Y/n`: `enter` answers yes, `n` or `esc` cancels). A running session is ended first, as with `K`. It starts the way shift+enter does: Claude gets a new session ID and no `--resume`, and a custom agent runs its normal command, not its `resume` one. The entry keeps its place, group, color, scratch pad, and a worktree session its worktree and branch. Its saved last output, conversation view, cost and `forked_from` are cleared, and a name from Claude's title goes back to the folder's name and then follows the new conversation's title (a name you set with `r` is kept). The old Claude session ID is added to `previous_session_ids` in `sessions.json`, and the old conversation goes to the [archive](#archive) with its saved output, so `A` can bring it back as an entry of its own; its transcript stays on disk. Does nothing on a group header |
+| x (or delete) | End the session and move it to the [archive](#archive), after asking (`Y/n`: `enter` answers yes, `n` or `esc` cancels). `A` brings it back. When its scratch pad has notes, they're kept with it, or `D` archives the session and deletes them (see [Scratch pad](#scratch-pad)). For a worktree session, its worktree and branch are removed too if the work is merged; otherwise you choose (see [Worktree sessions](#worktree-sessions)). In a temporary window, which has no archive, `x` removes the session for good. On a group header: delete the group, after asking; its sessions move to "(no group)" and none are removed |
+| A | Open the [archive](#archive) in place of the list: removed sessions and the conversations `R` replaced, to bring back or delete |
 | F3 | Hide or show the session list (see [Hiding the session list](#hiding-the-session-list)) |
 | F5 (or ctrl+q, ctrl+]) | Show the session list if it's hidden |
 | ? or F1 | Show the keys |
@@ -301,7 +303,7 @@ Modified keys that plain terminal input can't express, such as shift+enter (a ne
 - **Wheel over the terminal:** scrolls back through the output. Any key, or wheeling back down, returns to the live view. If the app turns on mouse reporting itself (a fullscreen TUI such as Claude's fullscreen renderer), the wheel and clicks go to the app instead, so it scrolls its own view.
 - **Wheel in the session list:** scrolls the list one row per notch and leaves the selection alone, so the terminal keeps showing the same session. Any key in the list, such as `↑/↓`, scrolls the selection back into view.
 - **Click in the session list:** selects the session. Clicking the terminal focuses it.
-- **Right-click in the session list:** selects the session or group header and opens a menu of its actions next to the pointer. Each item shows its key on the right and does exactly what the key does, with the same questions and refusals (`Remove…` still asks, `Fork` mid-turn says to wait). For a session: Color… (`C`), Rename (`r`), Fork (`f`), Group (`a`: a submenu of the groups, `(no group)` and New group…), Open folder (`o`), Open terminal (`t`), then Diff, Create PR and Merge (`d` `p` `m`) for a worktree session, and Remove… (`x`). For a group header: Color…, Rename, Collapse or Expand (`space`) and Delete group. Items that can't apply (Fork on a session that can't be forked, or Rename on `(no group)`) are dimmed. A click or `enter` picks an item, `↑/↓` move, `→` opens the submenu, and `esc`, a click outside or another right-click closes the menu. Pressing an item's key picks it too. Right-clicks on the terminal still go to the agent.
+- **Right-click in the session list:** selects the session or group header and opens a menu of its actions next to the pointer, ending with Archive… (`A`), which opens the [archive](#archive). Each item shows its key on the right and does exactly what the key does, with the same questions and refusals (`Remove…` still asks, `Fork` mid-turn says to wait). For a session: Color… (`C`), Rename (`r`), Fork (`f`), Group (`a`: a submenu of the groups, `(no group)` and New group…), Open folder (`o`), Open terminal (`t`), then Diff, Create PR and Merge (`d` `p` `m`) for a worktree session, and Remove… (`x`). For a group header: Color…, Rename, Collapse or Expand (`space`) and Delete group. Items that can't apply (Fork on a session that can't be forked, or Rename on `(no group)`) are dimmed. A click or `enter` picks an item, `↑/↓` move, `→` opens the submenu, and `esc`, a click outside or another right-click closes the menu. Pressing an item's key picks it too. Right-clicks on the terminal still go to the agent.
 - **Dragging a session in the list:** press on it and move the pointer to reorder it. A line shows where it will land: on the top of a session it goes above it, on the bottom line below. Releasing moves it there and saves the order, as shift+↑/↓ does (with a filter on, positions count only the sessions you can see). Holding the pointer on the list's header or its last row scrolls the list. `esc`, or releasing over the terminal, cancels. With groups, drag sessions into, out of and between groups, and drag a group's header to move the group (see [Groups](#groups)).
 - **Clicking a group's ▾/▸:** folds or unfolds it.
 - **Clicking in the color picker (`C`):** a color applies it, the hex box starts typing there, and a click outside closes the picker.
@@ -449,8 +451,9 @@ You can run Claude from a folder that isn't a git repo, such as your notes, whil
 After you confirm (`y` or `enter`; a running agent is stopped first), deckhand fetches and checks whether the work is merged: the branch tip is in `origin/<default>` (or the local default branch, after `m`'s local merge), or GitHub (`gh pr view`) has a merged pull request whose head is the branch tip. The second check catches squash merges, which git can't see.
 
 - **Merged, and nothing uncommitted:** `git worktree remove`, then the local branch and the branch on `origin` are deleted. When the work is only in the local default branch (after `m`'s local merge, not pushed yet), the branch on `origin` is kept, since it's the only copy off your machine, and the message says so.
-- **Otherwise** (including merged with uncommitted files): a warning lists the uncommitted files, the commits that aren't on the default branch and the PR state. Press `k` to keep the worktree and branch and remove only the session, `D` to delete anyway (the worktree with its uncommitted files, and the local branch; the branch on origin is kept), or `esc` to cancel. The `D` line says how many commits aren't on the default branch and whether they'll be lost: they are when the branch isn't on origin, or origin's copy is at another commit.
+- **Otherwise** (including merged with uncommitted files): a warning lists the uncommitted files, the commits that aren't on the default branch and the PR state. Press `k` to keep the worktree and branch and archive only the session, `D` to delete anyway (the worktree with its uncommitted files, and the local branch; the branch on origin is kept), or `esc` to cancel. The `D` line says how many commits aren't on the default branch and whether they'll be lost: they are when the branch isn't on origin, or origin's copy is at another commit.
 - Only a worktree of that repo is ever removed, never the main checkout or the session's start folder.
+- The session goes to the [archive](#archive). Bringing it back makes the worktree again, on its branch, if the branch still exists; if it doesn't, the session comes back in the repo it was made from, and says so.
 
 ```toml
 [worktree]
@@ -656,9 +659,9 @@ You can run more than one deckhand at a time, like Notepad's windows:
 - In a temporary window the config screen (`c`) shows the config but can't save it, and groups are off (`a` says they're saved only in the main window). Sessions can be colored, but like the sessions the colors aren't saved. Recent folders and the other preferences in `prefs.json` are shared: each change is merged into the file, so neither window undoes the other's.
 - When the main window closes, temporary ones stay temporary. The next deckhand started becomes the main one and shows the saved sessions. A main window that crashed doesn't get in the way: Windows releases its lock (a named mutex per data folder; `deckhand.lock` on other systems) when the process ends.
 - Each data folder (`DECKHAND_HOME`) has its own main window.
-- A temporary window's [scratch pads](#scratch-pad) aren't saved either.
+- A temporary window's [scratch pads](#scratch-pad) aren't saved either, and it has no [archive](#archive): `x` removes a session for good, and `A` says so.
 
-`sessions.json` and `groups.json` keep fields this deckhand doesn't know, so an older build doesn't drop a newer one's data. `state.json` records the format of the saved files; a deckhand that finds a newer format than it knows runs as a temporary window ("sessions were saved by a newer deckhand") instead of overwriting them.
+`sessions.json`, `groups.json` and `archive.json` keep fields this deckhand doesn't know, so an older build doesn't drop a newer one's data. `state.json` records the format of the saved files; a deckhand that finds a newer format than it knows runs as a temporary window ("sessions were saved by a newer deckhand") instead of overwriting them.
 
 > [!WARNING]
 > A deckhand from before temporary windows doesn't know about the main window. If you keep an older build (such as a `deckhand.old.exe`), don't run it at the same time as a newer one: it acts as a main window too, and the last one to save overwrites the other's sessions.
@@ -674,7 +677,34 @@ You can run more than one deckhand at a time, like Notepad's windows:
 - A custom `pwsh` agent with `type = "claude"` (such as `smc`) runs its `resume` command with the original's ID, and the [claude shim](#custom-agents-your-own-scripts-and-profile-functions) adds `--fork-session` and the new `--session-id`. Without a `resume` command it can't fork.
 - The original has to have started at least once, and it can be running or exited. While it's in the middle of a turn (working, or waiting for a permission answer), `f` says to wait for it to finish its turn.
 - Agents that aren't Claude can't fork; `f` says so.
-- A fork of a worktree session works in the same worktree, and shows its branch, but doesn't own it: `x` on the fork only removes the fork from the list, and the worktree stays with the original.
+- A fork of a worktree session works in the same worktree, and shows its branch, but doesn't own it: `x` on the fork only archives the fork, and the worktree stays with the original.
+
+## Archive
+
+`x` doesn't delete a session: it moves it to the archive. So does `R` with the conversation it replaces. `A` in the list, or Archive… in the right-click menu, shows the archive in place of the session list, newest first, under `Archive · N`, and the right pane shows the selected one's conversation, drawn as `v` draws it (or its saved output, for an agent without a transcript). `esc` or `A` goes back to the list.
+
+![The archive open in place of the session list: four archived sessions, newest first, each with when it was archived and its folder or branch. One is an earlier conversation R replaced, one's transcript is gone. The selected one's conversation is on the right, and the footer has the Un-archive, Delete old and Remove all buttons.](docs/img/archive.png)
+
+- **Each row** shows the name and color, when it was archived (`archived 3d ago`), and the folder, or a worktree session's branch and repo, with your [path aliases](#path-aliases). ✎ means it has notes. `earlier conversation` marks one `R` replaced, and `transcript gone` one whose transcript Claude has already deleted (its cleanup period).
+- **Bringing one back** (`enter` or `u`, or the Un-archive button): it goes back into the list at the end of its old group, or at the end of the list if the group is gone, and the archive stays open, so you can bring back more. It comes back as it was: the Claude conversation, resumed the next time you start it; its scratch pad notes; its name, color, group and cost; and its saved output, so the right pane looks as it did. Until it's started, it shows ↺ before its name and `restored from archive` in its status line.
+- **A conversation `R` replaced** comes back as an entry of its own, right below the entry it came from, with that entry's folder, group and color. That entry's current conversation isn't touched. In a worktree session, it works in the same worktree without owning it, like a [fork](#forking).
+- **A worktree session** gets its worktree back, on its branch, if the branch still exists. If it doesn't, it comes back in the repo it was made from, and says so.
+- **A transcript that's gone** can't be resumed: the entry and its notes come back, and it starts a fresh conversation.
+- **Deleting:** `x` deletes the selected one, `D` (Delete old) everything archived more than 30 days ago, and `X` (Remove all) everything. Each asks first (`Y/n`). Only deckhand's copy is deleted: the archive's row, the saved output and the archived notes. Claude's transcripts are left for Claude's own cleanup.
+- `/` filters the archive by name or folder, as in the list. The footer's buttons can be clicked as well as reached by key.
+- **Storage:** `%LOCALAPPDATA%\deckhand\archive.json`, next to `sessions.json`. Only the main window writes it; a [temporary window](#more-than-one-window) has no archive. The first time this deckhand runs, the conversations `R` replaced before the archive existed (`previous_session_ids` in `sessions.json`) are added to it, named after their entry, with no cost, and dated by their transcript's last change.
+
+| Key (in the archive) | Action |
+|---|---|
+| ↑/↓ or j/k, home/end | Select a row |
+| enter or u | Bring it back into the session list |
+| x (or delete) | Delete it for good, after asking |
+| D | Delete everything archived more than 30 days ago, after asking |
+| X | Delete everything in the archive, after asking |
+| / | Filter by name or folder; `esc` clears it |
+| PgUp/PgDn (or with shift) | Scroll the conversation |
+| esc or A | Back to the session list |
+| ? or F1 | Show the keys |
 
 ## Scratch pad
 
@@ -707,7 +737,7 @@ Each session has a scratch pad: a small text editor for notes about that session
 - **Your editor:** `ctrl+o` saves the pad and opens its file with the editor `o` uses (`[open] editor`, else VS Code, else Notepad), with the file's path in place of `{dir}`. When the file changes, deckhand reloads the pad; `ctrl+z` brings back what the pad had before.
 - **Storage:** the notes are a Markdown file per session, `%LOCALAPPDATA%\deckhand\notes\<session id>.md` (under `DECKHAND_HOME` when it's set); nothing is written to your repos. They're saved a second after you stop typing, when you leave the pad, when you switch sessions and when you quit. An empty pad has no file. Each save writes a temporary file and renames it, as `sessions.json` is saved.
 - **When a save fails** (say, another program holds the file), the footer says why, and deckhand tries again a second later, until it works. `ctrl+o` doesn't open the editor until the notes are saved. `x` doesn't remove the session if its notes can't be saved, archived or deleted: it says why and leaves the session as it was. `q` says which notes it couldn't save and doesn't quit; press `q` again within a few seconds to quit anyway.
-- **Removing a session** (`x`) keeps its notes in `notes\archive\<session id> <name>.md`; answer `D` instead of `y` to delete them. A fork (`f`) or a new session with shift+enter starts with an empty pad. `R` (restart with a new conversation) keeps the pad: the notes file is named after deckhand's session ID, which `R` doesn't change.
+- **Removing a session** (`x`) keeps its notes in `notes\archive\<session id> <name>.md`, and bringing the session back from the [archive](#archive) puts them back in its pad; answer `D` instead of `y` to delete them. A fork (`f`) or a new session with shift+enter starts with an empty pad. `R` (restart with a new conversation) keeps the pad: the notes file is named after deckhand's session ID, which `R` doesn't change.
 
 ```toml
 [pad]
@@ -743,7 +773,7 @@ lines = 5000     # lines kept per session, 1 to 5000
 ```
 
 > [!NOTE]
-> The saved output is whatever was on screen, so it can include secrets a command printed. It stays in your own `%LOCALAPPDATA%\deckhand` folder, next to the hook events deckhand already keeps there. Removing a session (`x`) deletes its folder and the file. `save = false` stops saving; files saved earlier stay (and are still shown) until you remove the session or delete its `screen.ans`.
+> The saved output is whatever was on screen, so it can include secrets a command printed. It stays in your own `%LOCALAPPDATA%\deckhand` folder, next to the hook events deckhand already keeps there. Removing a session (`x`) keeps them for the [archive](#archive); deleting it from the archive deletes its folder and the file. `save = false` stops saving; files saved earlier stay (and are still shown) until you delete the session from the archive or delete its `screen.ans`.
 
 ## Build
 

@@ -275,6 +275,10 @@ event Stop
 		t.Fatal(err)
 	}
 
+	// The archive (A): sessions removed before, and an earlier conversation
+	// of web that R replaced.
+	writeArchiveScene(t, home, src, now)
+
 	cfg := filepath.Join(home, "config.toml")
 	_ = os.WriteFile(cfg, []byte(`[[agents]]
 name   = "review"
@@ -481,6 +485,17 @@ editor = 'code "{dir}"'
 	h.waitFor("✎", 5*time.Second)
 	shot("pad")
 	h.send(keyF5)
+
+	// A: the archive in place of the list, with the newest row's
+	// conversation on the right.
+	h.send("A")
+	h.waitFor("Archive · 4", 5*time.Second)
+	h.waitFor("transcript gone", 3*time.Second)
+	h.waitFor("> why is search slow", 5*time.Second)
+	h.waitFor("Found it", 3*time.Second)
+	shot("archive")
+	h.send("\x1b")
+	h.waitGone("Archive · 4", 3*time.Second)
 
 	h.send("q")
 	h.send("y")
