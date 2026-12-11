@@ -195,11 +195,14 @@ func TestE2EArchiveReplaced(t *testing.T) {
 	}
 	home := t.TempDir()
 	const oldID = "11111111-2222-3333-4444-555555555555"
+	// A deckhand ID under 8 characters, which used to crash deckhand when the
+	// session started (#120).
+	const id = "rst1"
 	// The old conversation's transcript, which the preview shows.
 	tr := filepath.Join(home, "old.jsonl")
 	writeShotTranscript(t, tr, []map[string]any{{"type": "user", "message": map[string]any{"content": "the question before R"}}})
-	saved := fmt.Sprintf(`[{"id":"rst-0001","name":"Old title","name_source":"ai","agent":"claude","dir":%q,"created":"2026-01-01T00:00:00Z","claude_session_id":%q,"started":true,"color":"teal","transcript_path":%q},
-{"id":"other-0001","name":"proj-other","agent":"claude","dir":%q,"created":"2026-01-01T00:00:00Z","claude_session_id":"other-0001"}]`, proj, oldID, filepath.ToSlash(tr), other)
+	saved := fmt.Sprintf(`[{"id":%q,"name":"Old title","name_source":"ai","agent":"claude","dir":%q,"created":"2026-01-01T00:00:00Z","claude_session_id":%q,"started":true,"color":"teal","transcript_path":%q},
+{"id":"other-0001","name":"proj-other","agent":"claude","dir":%q,"created":"2026-01-01T00:00:00Z","claude_session_id":"other-0001"}]`, id, proj, oldID, filepath.ToSlash(tr), other)
 	_ = os.WriteFile(filepath.Join(home, "sessions.json"), []byte(saved), 0o600)
 	h := startHarness(t, exe, envWith(home, path), t.TempDir())
 	h.waitFor("Old title", 10*time.Second)
@@ -208,10 +211,10 @@ func TestE2EArchiveReplaced(t *testing.T) {
 	h.waitFor(`Restart "Old title" with a new conversation? Y/n`, 5*time.Second)
 	h.send("\r")
 	h.waitFor("hookapp ready", 15*time.Second)
-	fresh := waitHookIDNot(t, home, "rst-0001", oldID, 10*time.Second)
+	fresh := waitHookIDNot(t, home, id, oldID, 10*time.Second)
 	h.send(keyF5)
 	rows := savedArchive(t, home)
-	if len(rows) != 1 || !rows[0].Replaced || rows[0].OriginalID != "rst-0001" || rows[0].Session.ClaudeSessionID != oldID || rows[0].Session.Name != "Old title" {
+	if len(rows) != 1 || !rows[0].Replaced || rows[0].OriginalID != id || rows[0].Session.ClaudeSessionID != oldID || rows[0].Session.Name != "Old title" {
 		t.Fatalf("archive.json after R: %+v", rows)
 	}
 
@@ -225,7 +228,7 @@ func TestE2EArchiveReplaced(t *testing.T) {
 	h.send("\x1b")
 	h.waitFor(restoredMark+" Old title", 5*time.Second)
 	got := archSessions(t, home)
-	if len(got) != 3 || got[0].ID != "rst-0001" || got[0].Claude != fresh || got[1].ID != rows[0].Session.ID || got[1].Claude != oldID || got[2].ID != "other-0001" {
+	if len(got) != 3 || got[0].ID != id || got[0].Claude != fresh || got[1].ID != rows[0].Session.ID || got[1].Claude != oldID || got[2].ID != "other-0001" {
 		t.Fatalf("after un-archiving: %+v", got)
 	}
 	t.Logf("restored below its original:\n%s", h.screen())
