@@ -144,6 +144,20 @@ func (s *Session) agent() (Agent, bool) {
 	return agentByName(s.Agent)
 }
 
+// shortID is the start of a session ID, for log lines and toast tags: the
+// first 8 characters, or the whole ID when it's shorter. IDs deckhand makes
+// are UUIDs, but a hand-edited sessions.json can hold any valid ID.
+func shortID(id string) string {
+	n := 0
+	for i := range id {
+		if n == 8 {
+			return id[:i]
+		}
+		n++
+	}
+	return id
+}
+
 func newSession(agent Agent, dir, name string) *Session {
 	id := uuid.NewString()
 	s := &Session{
@@ -194,7 +208,7 @@ func (s *Session) Start(width, height int, resume bool, dirty *atomic.Bool) erro
 		"DECKHAND_SESSION_ID="+s.ID,
 		"DECKHAND_HOME="+dataDir(),
 	)
-	debugf("start %s: %s %q", s.ID[:8], spec.exe, spec.args)
+	debugf("start %s: %s %q", shortID(s.ID), spec.exe, spec.args)
 
 	if width < 10 {
 		width = 10
@@ -617,7 +631,7 @@ var mouseReportingModes = []ansi.Mode{
 }
 
 func (s *Session) setMode(m ansi.Mode, on bool) {
-	debugf("mode %v on=%v (%s)", m, on, s.ID[:8])
+	debugf("mode %v on=%v (%s)", m, on, shortID(s.ID))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if m == modeAltScroll {

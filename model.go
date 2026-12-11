@@ -1137,8 +1137,8 @@ func sendNotice(s *Session, n notice) {
 		}
 		return
 	}
-	if err := showToast(title, body, id[:8]); err != nil {
-		debugf("notify %s: %v", id[:8], err)
+	if err := notifyToast(title, body, shortID(id)); err != nil {
+		debugf("notify %s: %v", shortID(id), err)
 	}
 }
 
