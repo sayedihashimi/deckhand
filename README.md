@@ -690,7 +690,7 @@ You can run more than one deckhand at a time, like Notepad's windows:
 - **A conversation `R` replaced** comes back as an entry of its own, right below the entry it came from, with that entry's folder, group and color. That entry's current conversation isn't touched. In a worktree session, it works in the same worktree without owning it, like a [fork](#forking).
 - **A worktree session** gets its worktree back, on its branch, if the branch still exists. If it doesn't, it comes back in the repo it was made from, and says so.
 - **A transcript that's gone** can't be resumed: the entry and its notes come back, and it starts a fresh conversation.
-- **Deleting:** `x` deletes the selected one, `D` (Delete old) everything archived more than 30 days ago, and `X` (Remove all) everything. Each asks first (`Y/n`). Only deckhand's copy is deleted: the archive's row, the saved output and the archived notes. Claude's transcripts are left for Claude's own cleanup.
+- **Deleting:** `x` deletes the selected one, `D` (Delete old) everything archived more than 30 days ago, and `X` (Remove all) everything. Each asks first, and since a delete can't be undone, the answer defaults to no (`y/N`): only `y` deletes, and `enter`, `n` or `esc` cancels. A session that's still being brought back (its worktree being made) isn't deleted. Only deckhand's copy is deleted: the archive's row, the saved output and the archived notes. Claude's transcripts are left for Claude's own cleanup.
 - `/` filters the archive by name or folder, as in the list. The footer's buttons can be clicked as well as reached by key.
 - **Storage:** `%LOCALAPPDATA%\deckhand\archive.json`, next to `sessions.json`. Only the main window writes it; a [temporary window](#more-than-one-window) has no archive. The first time this deckhand runs, the conversations `R` replaced before the archive existed (`previous_session_ids` in `sessions.json`) are added to it, named after their entry, with no cost, and dated by their transcript's last change.
 
@@ -698,9 +698,9 @@ You can run more than one deckhand at a time, like Notepad's windows:
 |---|---|
 | ↑/↓ or j/k, home/end | Select a row |
 | enter or u | Bring it back into the session list |
-| x (or delete) | Delete it for good, after asking |
-| D | Delete everything archived more than 30 days ago, after asking |
-| X | Delete everything in the archive, after asking |
+| x (or delete) | Delete it for good, after asking (`y/N`: only `y` deletes) |
+| D | Delete everything archived more than 30 days ago, after asking (`y/N`) |
+| X | Delete everything in the archive, after asking (`y/N`) |
 | / | Filter by name or folder; `esc` clears it |
 | PgUp/PgDn (or with shift) | Scroll the conversation |
 | esc or A | Back to the session list |

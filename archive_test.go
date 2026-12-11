@@ -43,14 +43,14 @@ func TestArchiveStore(t *testing.T) {
 	if f.take("d") != nil || f.remove("nope") != nil {
 		t.Fatal("take and remove of a missing row should be nil")
 	}
-	if n := f.countOld(now, archiveOldAge); n != 2 {
+	if n := f.countOld(now, archiveOldAge, nil); n != 2 {
 		t.Fatalf("countOld = %d, want 2", n)
 	}
-	if gone := f.removeOld(now, archiveOldAge); archiveIDs(gone) != "a,c" || archiveIDs(f.Entries) != "b" {
+	if gone := f.removeOld(now, archiveOldAge, nil); archiveIDs(gone) != "a,c" || archiveIDs(f.Entries) != "b" {
 		t.Fatalf("removeOld: gone %s, left %s", archiveIDs(gone), archiveIDs(f.Entries))
 	}
 	// 29 days isn't old; a day later it is.
-	if gone := f.removeOld(now.Add(2*day), archiveOldAge); archiveIDs(gone) != "b" {
+	if gone := f.removeOld(now.Add(2*day), archiveOldAge, nil); archiveIDs(gone) != "b" {
 		t.Fatalf("removeOld later: %s", archiveIDs(gone))
 	}
 	f.add(archived("e", "x", now))
@@ -59,7 +59,7 @@ func TestArchiveStore(t *testing.T) {
 		t.Fatalf("remove: %s", archiveIDs(f.Entries))
 	}
 	f.add(archived("g", "z", now))
-	if gone := f.removeAll(); len(gone) != 2 || len(f.Entries) != 0 {
+	if gone := f.removeAll(nil); len(gone) != 2 || len(f.Entries) != 0 {
 		t.Fatalf("removeAll: %d gone, %d left", len(gone), len(f.Entries))
 	}
 }
@@ -122,7 +122,7 @@ func TestArchiveImportPrevious(t *testing.T) {
 	if f.Entries[0].transcriptGone() || !f.Entries[1].transcriptGone() {
 		t.Error("old1's transcript is there, old2's is gone")
 	}
-	f.removeAll()
+	f.removeAll(nil)
 	if f.importPrevious([]*Session{s}, now) || len(f.Entries) != 0 {
 		t.Error("a second import should add nothing")
 	}
@@ -343,7 +343,8 @@ func TestArchiveTranscriptGone(t *testing.T) {
 	}
 }
 
-// x, D and X in the archive each ask first, and delete only deckhand's
+// x, D and X in the archive each ask first, defaulting to no (y/N: enter,
+// esc and n cancel), and delete only deckhand's
 // copy: the row, its saved output and its archived notes, never the
 // transcript.
 func TestArchiveDeletes(t *testing.T) {
@@ -366,14 +367,16 @@ func TestArchiveDeletes(t *testing.T) {
 	add("mid1", 3*24*time.Hour)
 	m.openArchive()
 
-	// x on the newest: n keeps it, y deletes it.
-	archKey(m, "x")
-	if m.confirm == nil || m.confirm.text != `Delete "new1" from the archive for good? Y/n` {
-		t.Fatalf("x asks: %+v", m.confirm)
-	}
-	archKey(m, "n")
-	if len(m.arch.Entries) != 4 {
-		t.Fatal("n should keep it")
+	// x on the newest: n, enter and esc keep it, y deletes it.
+	for _, k := range []string{"n", "enter", "esc"} {
+		archKey(m, "x")
+		if m.confirm == nil || m.confirm.text != `Delete "new1" from the archive for good? y/N` {
+			t.Fatalf("x asks: %+v", m.confirm)
+		}
+		archKey(m, k)
+		if len(m.arch.Entries) != 4 || m.archView == nil {
+			t.Fatalf("%s should keep it (and the archive open)", k)
+		}
 	}
 	archKey(m, "x")
 	archKey(m, "y")
@@ -385,10 +388,15 @@ func TestArchiveDeletes(t *testing.T) {
 	}
 
 	archKey(m, "D")
-	if m.confirm == nil || m.confirm.text != "Delete 2 sessions archived more than 30 days ago? Y/n" {
+	if m.confirm == nil || m.confirm.text != "Delete 2 sessions archived more than 30 days ago? y/N" {
 		t.Fatalf("D asks: %+v", m.confirm)
 	}
 	archKey(m, "enter")
+	if len(m.arch.Entries) != 3 {
+		t.Fatal("enter should cancel D")
+	}
+	archKey(m, "D")
+	archKey(m, "y")
 	if archiveIDs(m.arch.Entries) != "mid1" || isDir(sessionDir("old1")) {
 		t.Fatalf("after D: %s", archiveIDs(m.arch.Entries))
 	}
@@ -398,9 +406,14 @@ func TestArchiveDeletes(t *testing.T) {
 	}
 
 	archKey(m, "X")
-	if m.confirm == nil || m.confirm.text != "Delete all 1 session in the archive for good? Y/n" {
+	if m.confirm == nil || m.confirm.text != "Delete all 1 session in the archive for good? y/N" {
 		t.Fatalf("X asks: %+v", m.confirm)
 	}
+	archKey(m, "enter")
+	if len(m.arch.Entries) != 1 {
+		t.Fatal("enter should cancel X")
+	}
+	archKey(m, "X")
 	archKey(m, "y")
 	if len(m.arch.Entries) != 0 || isDir(sessionDir("mid1")) {
 		t.Fatal("X should delete everything")
@@ -505,5 +518,57 @@ func TestArchiveWorktreeBranchGone(t *testing.T) {
 	note := restoreWorktree(s)
 	if s.Worktree != "" || s.Branch != "" || s.Dir != repo || s.CodeRepo != "" || !strings.Contains(note, "The branch quiet-otter is gone, so it resumes in") {
 		t.Fatalf("after: %+v, note %q", s, note)
+	}
+}
+
+// While a row is being un-archived (its worktree made again in the
+// background), the work is on a copy: the row in the archive is unchanged,
+// x refuses to delete it, and D and X leave it alone. When the restore
+// lands, the copy goes into the list.
+func TestArchiveDeleteWhileRestoring(t *testing.T) {
+	m, _ := archiveModel(t)
+	repo := t.TempDir()
+	wt := filepath.Join(t.TempDir(), "gone-wt")
+	old := time.Now().Add(-40 * 24 * time.Hour)
+	e := archived("wt1", "quiet-otter", old)
+	e.Session.Dir, e.Session.CodeRepo, e.Session.RepoRoot = wt, repo, repo
+	e.Session.Worktree, e.Session.Branch = wt, "quiet-otter"
+	m.arch.add(e)
+	m.arch.add(archived("other", "other", old))
+	m.openArchive()
+	m.archView.selID = "wt1"
+	cmd := m.unarchive("wt1")
+	if cmd == nil || !m.archView.pending["wt1"] {
+		t.Fatal("a missing worktree should be made in the background")
+	}
+	gitCalls := 0
+	oldGit := gitRun
+	gitRun = func(dir string, args ...string) (string, error) { gitCalls++; return "", os.ErrNotExist }
+	defer func() { gitRun = oldGit }()
+	msg := cmd().(archiveRestoredMsg)
+	if gitCalls == 0 || msg.s == e.Session || e.Session.Worktree != wt || e.Session.Dir != wt {
+		t.Fatalf("the background work should change a copy: row %+v", e.Session)
+	}
+
+	archKey(m, "x")
+	if m.confirm != nil || !strings.Contains(m.flash, "Still bringing back") {
+		t.Fatalf("x on a pending row: %+v %q", m.confirm, m.flash)
+	}
+	archKey(m, "D")
+	if m.confirm == nil || m.confirm.text != "Delete 1 session archived more than 30 days ago? y/N" {
+		t.Fatalf("D should count the pending row out: %+v", m.confirm)
+	}
+	archKey(m, "y")
+	if archiveIDs(m.arch.Entries) != "wt1" {
+		t.Fatalf("after D: %s", archiveIDs(m.arch.Entries))
+	}
+	archKey(m, "X")
+	if m.confirm != nil || len(m.arch.Entries) != 1 {
+		t.Fatalf("X with only a pending row: %+v", m.confirm)
+	}
+
+	m.Update(msg)
+	if len(m.sessions) != 1 || m.sessions[0] != msg.s || m.sessions[0].Worktree != "" || m.sessions[0].Dir != repo || len(m.arch.Entries) != 0 {
+		t.Fatalf("restored %+v, %d rows left", m.sessions, len(m.arch.Entries))
 	}
 }

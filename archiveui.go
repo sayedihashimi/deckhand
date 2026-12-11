@@ -321,7 +321,16 @@ func (m *model) askDeleteArchived() {
 		return
 	}
 	id, name := e.ID(), e.Session.Name
-	m.confirm = &confirmPrompt{text: fmt.Sprintf("Delete %q from the archive for good? Y/n", name), defaultYes: true, action: func(m *model) tea.Cmd {
+	if m.archView.pending[id] {
+		m.setFlash(fmt.Sprintf("Still bringing back %q; wait for it to finish", name))
+		return
+	}
+	// Deletes can't be undone, so they default to no: only y deletes.
+	m.confirm = &confirmPrompt{text: fmt.Sprintf("Delete %q from the archive for good? y/N", name), action: func(m *model) tea.Cmd {
+		if m.archivePending(id) {
+			m.setFlash(fmt.Sprintf("Still bringing back %q; wait for it to finish", name))
+			return nil
+		}
 		if e := m.archiveStore().remove(id); e != nil {
 			m.deleteArchived([]*archiveEntry{e})
 			m.setFlash(fmt.Sprintf("Deleted %q from the archive", name))
@@ -331,13 +340,13 @@ func (m *model) askDeleteArchived() {
 }
 
 func (m *model) askDeleteOld() {
-	n := m.archiveStore().countOld(time.Now(), archiveOldAge)
+	n := m.archiveStore().countOld(time.Now(), archiveOldAge, m.archivePendingRow)
 	if n == 0 {
 		m.setFlash("Nothing in the archive is older than 30 days")
 		return
 	}
-	m.confirm = &confirmPrompt{text: fmt.Sprintf("Delete %s archived more than 30 days ago? Y/n", plural(n, "session")), defaultYes: true, action: func(m *model) tea.Cmd {
-		gone := m.archiveStore().removeOld(time.Now(), archiveOldAge)
+	m.confirm = &confirmPrompt{text: fmt.Sprintf("Delete %s archived more than 30 days ago? y/N", plural(n, "session")), action: func(m *model) tea.Cmd {
+		gone := m.archiveStore().removeOld(time.Now(), archiveOldAge, m.archivePendingRow)
 		m.deleteArchived(gone)
 		m.setFlash(fmt.Sprintf("Deleted %s from the archive", plural(len(gone), "old session")))
 		return nil
@@ -345,18 +354,35 @@ func (m *model) askDeleteOld() {
 }
 
 func (m *model) askRemoveAll() {
-	n := len(m.archiveStore().Entries)
+	n := 0
+	for _, e := range m.archiveStore().Entries {
+		if !m.archivePendingRow(e) {
+			n++
+		}
+	}
 	if n == 0 {
-		m.setFlash("The archive is empty")
+		if len(m.archiveStore().Entries) > 0 {
+			m.setFlash("Still bringing it back; wait for it to finish")
+		} else {
+			m.setFlash("The archive is empty")
+		}
 		return
 	}
-	m.confirm = &confirmPrompt{text: fmt.Sprintf("Delete all %s in the archive for good? Y/n", plural(n, "session")), defaultYes: true, action: func(m *model) tea.Cmd {
-		gone := m.archiveStore().removeAll()
+	m.confirm = &confirmPrompt{text: fmt.Sprintf("Delete all %s in the archive for good? y/N", plural(n, "session")), action: func(m *model) tea.Cmd {
+		gone := m.archiveStore().removeAll(m.archivePendingRow)
 		m.deleteArchived(gone)
 		m.setFlash(fmt.Sprintf("Deleted %s from the archive", plural(len(gone), "session")))
 		return nil
 	}}
 }
+
+// archivePending reports whether the row with the ID is being un-archived
+// (its worktree being made in the background); deletes leave it alone.
+func (m *model) archivePending(id string) bool {
+	return m.archView != nil && m.archView.pending[id]
+}
+
+func (m *model) archivePendingRow(e *archiveEntry) bool { return m.archivePending(e.ID()) }
 
 // plural is "1 session" or "3 sessions".
 func plural(n int, word string) string {
@@ -402,7 +428,13 @@ func (m *model) unarchive(id string) tea.Cmd {
 	if e == nil || (v != nil && v.pending[id]) {
 		return nil
 	}
-	s := e.Session
+	// The work happens on a copy: the row stays in the archive, and drawn,
+	// until archiveRestored takes it.
+	s, err := cloneSession(e.Session)
+	if err != nil {
+		m.setFlash("Couldn't bring it back: " + err.Error())
+		return nil
+	}
 	if e.Replaced && s.Worktree != "" {
 		// The entry it came from owns the worktree; this one only works in
 		// it, as a fork does, so x on it doesn't offer to remove it.

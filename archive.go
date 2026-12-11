@@ -187,11 +187,11 @@ func (f *archiveFile) take(id string) *archiveEntry {
 func (f *archiveFile) remove(id string) *archiveEntry { return f.take(id) }
 
 // removeOld deletes the rows archived more than age before now and returns
-// them.
-func (f *archiveFile) removeOld(now time.Time, age time.Duration) []*archiveEntry {
+// them. Rows keep reports (a row being un-archived) stay; keep may be nil.
+func (f *archiveFile) removeOld(now time.Time, age time.Duration, keep func(*archiveEntry) bool) []*archiveEntry {
 	var gone []*archiveEntry
 	f.Entries = slices.DeleteFunc(f.Entries, func(e *archiveEntry) bool {
-		if now.Sub(e.Archived) > age {
+		if now.Sub(e.Archived) > age && (keep == nil || !keep(e)) {
 			gone = append(gone, e)
 			return true
 		}
@@ -201,20 +201,27 @@ func (f *archiveFile) removeOld(now time.Time, age time.Duration) []*archiveEntr
 }
 
 // countOld is how many rows removeOld would delete.
-func (f *archiveFile) countOld(now time.Time, age time.Duration) int {
+func (f *archiveFile) countOld(now time.Time, age time.Duration, keep func(*archiveEntry) bool) int {
 	n := 0
 	for _, e := range f.Entries {
-		if now.Sub(e.Archived) > age {
+		if now.Sub(e.Archived) > age && (keep == nil || !keep(e)) {
 			n++
 		}
 	}
 	return n
 }
 
-// removeAll deletes every row and returns them.
-func (f *archiveFile) removeAll() []*archiveEntry {
-	gone := f.Entries
-	f.Entries = nil
+// removeAll deletes every row but those keep reports (keep may be nil) and
+// returns them.
+func (f *archiveFile) removeAll(keep func(*archiveEntry) bool) []*archiveEntry {
+	var gone []*archiveEntry
+	f.Entries = slices.DeleteFunc(f.Entries, func(e *archiveEntry) bool {
+		if keep == nil || !keep(e) {
+			gone = append(gone, e)
+			return true
+		}
+		return false
+	})
 	return gone
 }
 

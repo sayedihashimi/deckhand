@@ -240,7 +240,7 @@ func TestE2EArchiveReplaced(t *testing.T) {
 }
 
 // In the archive, x deletes one row and D (here the footer's button,
-// clicked) the old ones, each after asking; n keeps them. X removes the
+// clicked) the old ones, each after asking y/N; enter and n keep them. X removes the
 // rest. Claude's transcript stays.
 func TestE2EArchiveDelete(t *testing.T) {
 	exe := buildDeckhand(t)
@@ -270,12 +270,16 @@ func TestE2EArchiveDelete(t *testing.T) {
 	h.waitFor("archived 45d ago", 3*time.Second)
 	h.waitFor("an old question", 5*time.Second)
 
-	// x on the newest (selected): n keeps it, y deletes it.
-	const askOne = `Delete "recent" from the archive for good? Y/n`
+	// x on the newest (selected): enter keeps it (deletes default to no),
+	// y deletes it.
+	const askOne = `Delete "recent" from the archive for good? y/N`
 	h.send("x")
 	h.waitFor(askOne, 5*time.Second)
-	h.send("n")
+	h.send("\r")
 	h.waitGone(askOne, 3*time.Second)
+	if !strings.Contains(h.screen(), "Archive · 3") {
+		t.Fatalf("enter should keep it:\n%s", h.screen())
+	}
 	h.send("x")
 	h.waitFor(askOne, 5*time.Second)
 	h.send("y")
@@ -286,7 +290,7 @@ func TestE2EArchiveDelete(t *testing.T) {
 
 	// Delete old, clicked in the footer: " ⏎ Un-archive " is columns 2-15,
 	// " D Delete old " starts at 17 (1-based).
-	const askOld = "Delete 1 session archived more than 30 days ago? Y/n"
+	const askOld = "Delete 1 session archived more than 30 days ago? y/N"
 	h.send("\x1b[<0;20;40M\x1b[<0;20;40m")
 	h.waitFor(askOld, 5*time.Second)
 	h.send("n")
@@ -297,7 +301,7 @@ func TestE2EArchiveDelete(t *testing.T) {
 	h.waitFor("Archive · 1", 5*time.Second)
 	h.waitGone("ancient", 3*time.Second)
 
-	const askAll = "Delete all 1 session in the archive for good? Y/n"
+	const askAll = "Delete all 1 session in the archive for good? y/N"
 	h.send("X")
 	h.waitFor(askAll, 5*time.Second)
 	h.send("y")
