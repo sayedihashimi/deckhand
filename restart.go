@@ -22,8 +22,10 @@ import (
 // (Session.ClaudeSessionID) changes. A new session starts with the two
 // equal (newSession), which is why they can look like one ID, but they
 // are separate fields and Claude only ever sees the second one. The old
-// Claude ID goes on the end of PreviousSessionIDs, for a later feature
-// that brings old conversations back; its transcript stays on disk.
+// Claude ID goes on the end of PreviousSessionIDs, and the old
+// conversation becomes a row in the archive (archive.go), with the saved
+// output, so it can be brought back as an entry of its own; its transcript
+// stays on disk.
 //
 // A running session's process is ended first, as K does. Its exit saves
 // its output (waitLoop), so the reset waits for the exit and then removes
@@ -108,6 +110,7 @@ func (m *model) restartReady(s *Session) tea.Cmd {
 	if s.polling.Load() {
 		return waitForRestart(s, restartWait)
 	}
+	m.archiveReplaced(s) // before the reset, which clears what it keeps
 	s.resetConversation()
 	w, h := m.sessionSize(s)
 	err := startSession(s, w, h, false, m.dirty)

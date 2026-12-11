@@ -245,9 +245,9 @@ func TestRemoveConfirmEnterIsYes(t *testing.T) {
 		m := testModel("one", "two")
 		m.sessions[1].running = running // no process: Kill does nothing
 		m.sel = 1
-		want := `Remove "two" from the list? Y/n`
+		want := `Archive "two"? It leaves the list; A brings it back. Y/n`
 		if running {
-			want = `End "two" and remove it? Y/n`
+			want = `End "two" and archive it? A brings it back. Y/n`
 		}
 		for _, cancel := range []tea.KeyPressMsg{{Code: 'n', Text: "n"}, {Code: tea.KeyEscape}} {
 			press(m, tea.KeyPressMsg{Code: 'x', Text: "x"})

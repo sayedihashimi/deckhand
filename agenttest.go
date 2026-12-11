@@ -202,7 +202,7 @@ func (m *model) discardTest() {
 func (m *model) finishDiscard() {
 	t := m.test
 	m.test = nil
-	removed := m.indexOf(t.s) < 0 || m.removeSession(t.s)
+	removed := m.indexOf(t.s) < 0 || m.removeSession(t.s, false)
 	if i := m.indexOf(t.prevSel); i >= 0 {
 		m.selectSession(i)
 	}

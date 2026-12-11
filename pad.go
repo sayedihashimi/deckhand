@@ -884,7 +884,7 @@ func (m *model) padRemoved(s *Session) (string, error) {
 // padShown is the session whose pad is drawn, and its rows: the main pane
 // shows the selected session's terminal (not a dialog or another screen).
 func (m *model) padShown() (*Session, int) {
-	if m.cfg != nil || m.closing != nil || m.diff != nil || m.dialog != nil {
+	if m.cfg != nil || m.closing != nil || m.diff != nil || m.dialog != nil || m.archView != nil {
 		return nil, 0
 	}
 	s := m.current()

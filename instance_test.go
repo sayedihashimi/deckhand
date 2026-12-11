@@ -64,7 +64,7 @@ func TestTempInstanceLeavesSavedStateAlone(t *testing.T) {
 	if a.Name != "renamed" {
 		t.Fatalf("rename: %q", a.Name)
 	}
-	tmp.removeSession(b)
+	tmp.removeSession(b, true)
 	tmp.noGroupCollapsed = true
 	tmp.saveAll()
 	tmp.quit()

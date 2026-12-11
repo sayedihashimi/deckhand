@@ -49,6 +49,7 @@ const (
 	helpMouse    = "Mouse"
 	helpDialog   = "New-session dialog"
 	helpConfig   = "Config screen (c)"
+	helpArchive  = "Archive (A)"
 )
 
 // Footer conditions for the config screen's form and profile picker. Their
@@ -81,8 +82,8 @@ var helpGroups = []helpGroup{
 		{keys: "o O t", desc: "editor / Explorer / terminal", match: []string{"o", "O", "t"}, footer: "o editor · O explorer · t terminal", short: "o/O/t open"},
 		{keys: "r", desc: "rename (a session or group)", match: []string{"r"}, footer: "r rename"},
 		{keys: "c", desc: "settings (config screen)", match: []string{"c"}, footer: "c config"},
-		{keys: "K R", desc: "end it; R: restart it fresh", match: []string{"K", "R"}},
-		{keys: "x del", desc: "end, remove; on a group: delete", match: []string{"x", "delete"}},
+		{keys: "K R A", desc: "end; R: restart; A: archive", match: []string{"K", "R", "A"}},
+		{keys: "x del", desc: "archive it; on a group: delete", match: []string{"x", "delete"}},
 		// The toggle and back keys are configurable ([list] toggle_key and
 		// back_key); withListKeys shows the configured ones in place of F3
 		// and F5.
@@ -154,6 +155,19 @@ var helpGroups = []helpGroup{
 		{keys: "ctrl+o", desc: "open in your editor; reloads", match: []string{"ctrl+o"}, footer: "ctrl+o editor", short: "-"},
 		{keys: "esc F6 F5", desc: "terminal; close (esc esc); list", match: []string{"esc", defaultPadKey, defaultBackKey, "ctrl+q", "ctrl+]"}, footer: "esc terminal · F6 close · F5 list"},
 	}},
+	// The archive (archiveKey in archiveui.go), last: it's the help's
+	// first group only when opened from the archive. Its footer has buttons for
+	// un-archive, delete old and remove all; these are the other hints.
+	{helpArchive, []helpEntry{
+		{keys: "↑↓ j k", desc: "select a row (also home, end)", match: []string{"up", "k", "down", "j", "home", "g", "end", "G", "tab"}},
+		{keys: "enter u", desc: "un-archive: back into the list", match: []string{"enter", "u"}},
+		{keys: "x del", desc: "delete it for good", match: []string{"x", "delete"}, footer: "x delete"},
+		{keys: "D X", desc: "delete old (30+ days); X: all", match: []string{"D", "X"}},
+		{keys: "/", desc: "filter by name or folder", match: []string{"/"}, footer: "/ filter"},
+		{keys: "PgUp/Dn", desc: "scroll the conversation", match: []string{"pgup", "pgdown", "shift+pgup", "shift+pgdown"}},
+		{keys: "esc A", desc: "back to the session list", match: []string{"esc", "A"}, footer: "esc back"},
+		{keys: "? F1", desc: "this help", match: []string{"?", "f1"}, footer: "? help"},
+	}},
 }
 
 func helpGroupByTitle(title string) helpGroup {
@@ -223,6 +237,9 @@ func (m *model) openHelp() { m.help = &helpOverlay{context: m.helpContextFor()} 
 // helpContextFor is the help group for where the keys go now: the config
 // screen, the new-session dialog, a session or the list.
 func (m *model) helpContextFor() string {
+	if m.archView != nil {
+		return helpArchive
+	}
 	switch m.focus {
 	case focusConfig:
 		return helpConfig

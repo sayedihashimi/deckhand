@@ -120,6 +120,11 @@ type model struct {
 
 	// The sessions' scratch pads (pad.go), loaded as they're needed.
 	pads *padState
+
+	// The archive (archive.go), loaded at startup by the main instance, and
+	// its view (A, archiveui.go) when it's open.
+	arch     *archiveFile
+	archView *archiveView
 }
 
 type confirmPrompt struct {
@@ -150,6 +155,7 @@ func newInstanceModel(temp bool) *model {
 		f := readSessionsFile()
 		m.sessions, m.storeExtra = f.sessions, f.extra
 		m.setGroups(loadGroups())
+		m.loadArchive()
 	}
 	m.keepSelectionVisible() // the first session may be in a collapsed group
 	if _, err := os.Stat(configPath()); err == nil {
@@ -249,6 +255,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case restartReadyMsg:
 		return m, m.restartReady(msg.s)
 
+	case archiveRestoredMsg:
+		m.archiveRestored(msg)
+		return m, nil
+
 	case worktreeSetupMsg:
 		return m, m.worktreeSetupDone(msg)
 
@@ -334,6 +344,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		debugf("paste %d bytes", len(msg.Content))
 		if m.help != nil {
+			return m, nil
+		}
+		if m.archView != nil {
+			if fi := m.archView.filterInput; fi != nil {
+				var cmd tea.Cmd
+				*fi, cmd = fi.Update(msg)
+				m.archView.filter = strings.TrimSpace(fi.Value())
+				return m, cmd
+			}
 			return m, nil
 		}
 		if m.filterInput != nil {
@@ -480,6 +499,11 @@ func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key == "f1" {
 		m.openHelp()
 		return m, nil
+	}
+
+	// The archive (A) takes every other key while it's open.
+	if m.archView != nil {
+		return m, m.archiveKey(k)
 	}
 
 	if m.filterInput != nil {
@@ -759,12 +783,23 @@ func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.setFlash("Still creating its worktree; wait for it to finish")
 		} else if s != nil {
 			name := s.Name
-			text := fmt.Sprintf("Remove %q from the list? Y/n", name)
+			text := fmt.Sprintf("Archive %q? It leaves the list; A brings it back. Y/n", name)
+			if m.temp {
+				text = fmt.Sprintf("Remove %q from the list? Y/n", name)
+			}
 			if s.Running() {
-				text = fmt.Sprintf("End %q and remove it? Y/n", name)
+				text = fmt.Sprintf("End %q and archive it? A brings it back. Y/n", name)
+				if m.temp {
+					text = fmt.Sprintf("End %q and remove it? Y/n", name)
+				}
 			}
 			m.confirm = &confirmPrompt{text: text, defaultYes: true, action: func(m *model) tea.Cmd {
-				m.removeSession(s) // by pointer: the list can change while it asks
+				before := m.flashAt
+				// By pointer: the list can change while it asks. A message
+				// from removeSession (the archive couldn't be saved) stays.
+				if m.removeSession(s, true) && !m.temp && m.flashAt.Equal(before) {
+					m.setFlash(fmt.Sprintf("Archived %q · A shows the archive", name))
+				}
 				return nil
 			}}
 			m.padConfirmRemove(s)
@@ -784,6 +819,8 @@ func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "R":
 		m.askRestartFresh()
+	case "A":
+		m.openArchive()
 	case "q", "ctrl+c":
 		if m.padQuitBlocked() {
 			return m, nil // notes couldn't be saved: q again quits anyway
@@ -847,6 +884,9 @@ func (m *model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	if m.focus == focusDialog || m.focus == focusConfig || m.rename != nil || m.confirm != nil || m.closing != nil || m.filterInput != nil || m.assign != nil || m.folderPick != nil {
 		m.cancelDrag()
 		return nil
+	}
+	if m.archView != nil {
+		return m.archiveMouse(msg)
 	}
 
 	// A press in the list, maybe dragging: the motion and the release are
