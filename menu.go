@@ -68,7 +68,7 @@ func (m *model) sessionMenu(s *Session) []menuItem {
 			menuItem{label: "Merge", key: "m", run: asKey("m")},
 		)
 	}
-	return append(items, menuItem{sep: true}, menuItem{label: "Remove…", key: "x", run: asKey("x")})
+	return append(items, menuItem{sep: true}, menuItem{label: "Remove…", key: "x", run: asKey("x")}, m.archiveItem())
 }
 
 // canFork reports whether f could fork s at some point: a Claude agent
@@ -123,7 +123,13 @@ func (m *model) headerMenu(name string) []menuItem {
 		{label: fold, key: "space", run: asKey("space")},
 		{sep: true},
 		{label: "Delete group", key: "x", off: none, run: asKey("x")},
+		m.archiveItem(),
 	}
+}
+
+// archiveItem opens the archive (A); a temporary window has none.
+func (m *model) archiveItem() menuItem {
+	return menuItem{label: "Archive…", key: "A", off: m.temp, run: asKey("A")}
 }
 
 // openMenu opens the menu for the selected session or header, next to the

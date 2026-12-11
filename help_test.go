@@ -113,6 +113,19 @@ func handledKeys(t *testing.T) map[string][]string {
 	for name := range padFuncs {
 		t.Errorf("pad.go and padeditor.go have no %s; update handledKeys", name)
 	}
+	// The archive: archiveKey.
+	af, err := parser.ParseFile(fset, "archiveui.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range af.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == "archiveKey" {
+			got[helpArchive] = collect(fn.Body)
+		}
+	}
+	if len(got[helpArchive]) == 0 {
+		t.Error("archiveui.go has no archiveKey; update handledKeys")
+	}
 	for _, d := range f.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok {
@@ -163,7 +176,7 @@ func handledKeys(t *testing.T) map[string][]string {
 // group. If this fails after adding a key, add it to helpGroups in help.go.
 func TestHelpCoversHandledKeys(t *testing.T) {
 	got := handledKeys(t)
-	for _, title := range []string{helpList, helpTerminal, helpDialog, helpDiff, helpConfig, helpPad} {
+	for _, title := range []string{helpList, helpTerminal, helpDialog, helpDiff, helpConfig, helpPad, helpArchive} {
 		if len(got[title]) < 3 {
 			t.Fatalf("%s: found only %q in model.go; has handleKey changed shape?", title, got[title])
 		}

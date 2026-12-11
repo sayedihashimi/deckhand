@@ -163,7 +163,7 @@ func (m *model) worktreeCreated(msg worktreeCreatedMsg) tea.Cmd {
 	if msg.err != nil {
 		s.preparing.Store(false)
 		text := "Couldn't create the worktree: " + firstLine(msg.err.Error())
-		if !m.removeSession(s) {
+		if !m.removeSession(s, false) {
 			text += ". " + m.flash
 		}
 		m.setFlash(text)
@@ -268,7 +268,12 @@ func (m *model) worktreeLikeSelected() tea.Cmd {
 // removeSession ends a session and removes it from the list. Its notes go
 // to the archive (or are deleted, x's D) first: if that fails, it flashes
 // why, leaves the session as it was and returns false.
-func (m *model) removeSession(s *Session) bool {
+//
+// With archive (x), the session goes to the archive (archive.go): its
+// folder under sessions\ (the saved output) is kept, so it can be brought
+// back. Without (a worktree that couldn't be made, an agent test), and in
+// a temporary window, which has no archive, the folder is deleted.
+func (m *model) removeSession(s *Session, archive bool) bool {
 	i := m.indexOf(s)
 	if i < 0 {
 		return false
@@ -277,8 +282,15 @@ func (m *model) removeSession(s *Session) bool {
 		m.setFlash(fmt.Sprintf("Couldn't %s the notes, so the session wasn't removed: %v", what, err))
 		return false
 	}
+	archive = archive && !m.temp
+	var archErr error
+	if archive {
+		archErr = m.archiveRemoved(s)
+	}
 	s.Kill()
-	removeSessionFiles(s.ID)
+	if !archive {
+		removeSessionFiles(s.ID)
+	}
 	m.sessions = slices.Delete(m.sessions, i, i+1)
 	if m.sel > i || (m.sel == i && m.sel >= len(m.sessions)) {
 		m.sel--
@@ -288,6 +300,9 @@ func (m *model) removeSession(s *Session) bool {
 	}
 	m.keepSelectionVisible()
 	_ = m.saveSessions()
+	if archErr != nil {
+		m.setFlash("Removed it, but couldn't save the archive: " + archErr.Error())
+	}
 	return true
 }
 
@@ -397,8 +412,8 @@ func (m *model) closeKey(key string) tea.Cmd {
 		c.s.mu.Lock()
 		wt, branch := c.s.Worktree, c.s.Branch
 		c.s.mu.Unlock()
-		if m.removeSession(c.s) {
-			m.setFlash(fmt.Sprintf("Removed the session. Kept the worktree %s and branch %s.", wt, branch))
+		if m.removeSession(c.s, true) {
+			m.setFlash(fmt.Sprintf("Archived the session (A). Kept the worktree %s and branch %s.", wt, branch))
 		}
 	case "D":
 		m.closing = nil
@@ -430,7 +445,7 @@ func (m *model) closeDone(msg closeDoneMsg) {
 		m.setFlash("Couldn't remove the worktree: " + firstLine(msg.err.Error()))
 		return
 	}
-	removed := m.indexOf(msg.s) < 0 || m.removeSession(msg.s) // false: the notes stopped it
+	removed := m.indexOf(msg.s) < 0 || m.removeSession(msg.s, true) // false: the notes stopped it
 	text := "Closed: " + strings.Join(msg.done, ", ")
 	if len(msg.done) == 0 {
 		text = "Closed the session"
@@ -495,7 +510,7 @@ func (m *model) renderClose(w, h int) []string {
 	list("Commits not on "+base, ck.commits, ck.ahead)
 	key := lipgloss.NewStyle().Foreground(colAccent).Bold(true)
 	add("")
-	add("   " + key.Render("k") + "    keep the worktree and branch; remove only the session")
+	add("   " + key.Render("k") + "    keep the worktree and branch; archive only the session")
 	add("   " + key.Render("D") + "    delete anyway: the worktree, its uncommitted files and the local branch")
 	for _, l := range deleteWarning(ck, branch, base) {
 		add("        " + l)

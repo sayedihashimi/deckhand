@@ -52,8 +52,14 @@ type Session struct {
 	// Cost so far (see cost.go), kept so an exited session still shows it.
 	Cost *sessionCost `json:"cost,omitempty"`
 	// The Claude conversations R replaced with a fresh one, oldest first
-	// (restart.go). Nothing reads them yet.
+	// (restart.go). Each is also a row in the archive (archive.go).
 	PreviousSessionIDs []string `json:"previous_session_ids,omitempty"`
+	// Restored is an entry brought back from the archive that hasn't been
+	// started since: the list marks it (↺) until its first start.
+	// RestoreNote says what changed on the way back, such as a worktree
+	// whose branch was gone (archiveui.go).
+	Restored    bool   `json:"restored,omitempty"`
+	RestoreNote string `json:"restore_note,omitempty"`
 	// Fields this build doesn't know, kept from sessions.json (store.go).
 	extra extraFields
 	// A fork (see fork.go): forkOf is the Claude session ID whose
@@ -240,6 +246,7 @@ func (s *Session) Start(width, height int, resume bool, dirty *atomic.Bool) erro
 	s.hist = nil // reload after this run: the transcript and screen change
 	s.wantConv = false
 	s.prepLog = nil
+	s.Restored, s.RestoreNote = false, "" // the archive's marker goes at the first start
 	s.setStatusLocked(StatusStarting, "")
 	s.mu.Unlock()
 
@@ -415,12 +422,13 @@ type snapshot struct {
 	cost      string   // the cost as [cost] show has it: "$1.84", "~$0.40", "1.2M tok" or ""
 	forkOf    string   // a new fork: the original's name, until its first turn
 	ctxWindow int      // the context window's size, or 0 when it isn't known (context.go)
+	restored  bool     // brought back from the archive and not started since
 }
 
 func (s *Session) Snapshot() snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sn := snapshot{s.status, s.detail, s.since, s.unread, s.running, s.title, s.exitInfo, s.info, s.summary, nil, s.Worktree != "", "", nil, "", "", 0}
+	sn := snapshot{s.status, s.detail, s.since, s.unread, s.running, s.title, s.exitInfo, s.info, s.summary, nil, s.Worktree != "", "", nil, "", "", 0, false}
 	sn.cost = costLabel(s.Cost, costConfigNow().show)
 	if a, ok := s.agent(); ok && a.Claude {
 		sn.ctxWindow = contextWindow(infoOpts, s.info.model, s.info.status.Model, s.info.status.CtxWindow)
@@ -433,6 +441,7 @@ func (s *Session) Snapshot() snapshot {
 		sn.repoName = s.repoNameLocked()
 	}
 	sn.forkOf = s.forkHint
+	sn.restored = s.Restored
 	// Only a transcript read after the turn ended has that turn's reply;
 	// an earlier read could still hold the previous one.
 	if s.status == StatusIdle && s.detail == detailYourTurn && !s.info.textAt.Before(s.since) {

@@ -58,7 +58,7 @@ func menuModel(t *testing.T) *model {
 func TestMenuForSessions(t *testing.T) {
 	m := menuModel(t)
 	// A Claude session that has run: it can fork.
-	if got, want := menuText(m.sessionMenu(m.sessions[0])), "Color… C | Rename r | Fork f | Group… a | - | Open folder o | Open terminal t | - | Remove… x"; got != want {
+	if got, want := menuText(m.sessionMenu(m.sessions[0])), "Color… C | Rename r | Fork f | Group… a | - | Open folder o | Open terminal t | - | Remove… x | Archive… A"; got != want {
 		t.Errorf("plain:\n got %s\nwant %s", got, want)
 	}
 	// Exited and never started, or not Claude: Fork is dimmed.
@@ -87,14 +87,14 @@ func TestMenuForSessions(t *testing.T) {
 
 func TestMenuForGroups(t *testing.T) {
 	m := groupedModel(t, "api@app", "docs@cli", "web")
-	if got, want := menuText(m.headerMenu("app")), "Color… C | Rename r | Collapse space | - | Delete group x"; got != want {
+	if got, want := menuText(m.headerMenu("app")), "Color… C | Rename r | Collapse space | - | Delete group x | Archive… A"; got != want {
 		t.Errorf("app:\n got %s\nwant %s", got, want)
 	}
 	m.setCollapsed("app", true)
 	if got := menuText(m.headerMenu("app")); !strings.Contains(got, "Expand space") {
 		t.Errorf("collapsed: %s", got)
 	}
-	if got, want := menuText(m.headerMenu("")), "[Color… C] | [Rename r] | Collapse space | - | [Delete group x]"; got != want {
+	if got, want := menuText(m.headerMenu("")), "[Color… C] | [Rename r] | Collapse space | - | [Delete group x] | Archive… A"; got != want {
 		t.Errorf("(no group):\n got %s\nwant %s", got, want)
 	}
 	// A session's Group is a submenu of the groups, its own dimmed.
@@ -142,7 +142,7 @@ func TestMenuSameAsKeys(t *testing.T) {
 	m := menuModel(t)
 	rightClick(m, 5, sessionY(0))
 	clickItem(t, m, m.menu, "Remove…")
-	if m.confirm == nil || m.confirm.text != `Remove "api" from the list? Y/n` || len(m.sessions) != 3 {
+	if m.confirm == nil || m.confirm.text != `Archive "api"? It leaves the list; A brings it back. Y/n` || len(m.sessions) != 3 {
 		t.Fatalf("Remove…: %+v", m.confirm)
 	}
 	m.handleKey(key("n"))

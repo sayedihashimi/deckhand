@@ -97,6 +97,9 @@ func fit(s string, w int) string {
 }
 
 func (m *model) renderSidebar(w, h int) []string {
+	if m.archView != nil {
+		return m.renderArchiveList(w, h)
+	}
 	lines := make([]string, 0, h)
 	waiting := 0
 	for _, s := range m.sessions {
@@ -230,7 +233,11 @@ func (m *model) renderSidebar(w, h int) []string {
 		if num <= 9 {
 			numText = fmt.Sprintf("%d", num)
 		}
-		left := stMuted.Render(numText) + " " + m.statusIcon(sn) + " " + nameStyle.Render(s.Name)
+		name := nameStyle.Render(s.Name)
+		if sn.restored {
+			name = lipgloss.NewStyle().Foreground(colAccent).Render(restoredMark) + " " + name
+		}
+		left := stMuted.Render(numText) + " " + m.statusIcon(sn) + " " + name
 		mark := m.padMark(s, age) // ✎ when its scratch pad has notes
 		row1 := fit(left, cw-len(age)-1-ansi.StringWidth(mark)) + mark + stMuted.Render(age) + " "
 		pad := "     "[bw:] // rows 2 and 3 line up under the name, bar or not
@@ -239,8 +246,18 @@ func (m *model) renderSidebar(w, h int) []string {
 		if sn.info.compacted {
 			detail = compactedMark + " · " + detail
 		}
+		agentText := s.Agent + " · "
 		if sn.status == StatusExited {
-			detail = exitedDetail(detail, w-6-ansi.StringWidth(s.Agent+" · "))
+			if sn.restored {
+				// Back from the archive: its status line says so, in place
+				// of the agent, which leaves too little room for it.
+				agentText = ""
+			}
+			room := w - 6 - ansi.StringWidth(agentText)
+			detail = exitedDetail(detail, room)
+			if sn.restored && ansi.StringWidth(detail) > room {
+				detail = restoredDetail // the marker's words before the key hints
+			}
 		}
 		detailStyle := stMuted
 		switch {
@@ -249,7 +266,7 @@ func (m *model) renderSidebar(w, h int) []string {
 		case isReply && sn.unread:
 			detailStyle = stMuted.Bold(true)
 		}
-		row2 := fit(pad+stMuted.Render(s.Agent+" · ")+detailStyle.Render(detail), cw)
+		row2 := fit(pad+stMuted.Render(agentText)+detailStyle.Render(detail), cw)
 		row3 := fit(pad+infoLine(s, sn, w-6), cw)
 
 		if selected {
@@ -258,7 +275,7 @@ func (m *model) renderSidebar(w, h int) []string {
 				marker = lipgloss.NewStyle().Foreground(colMuted).Render("▌")
 			}
 			row1 = marker + onBackground(fit(left, cw-len(age)-2-ansi.StringWidth(mark))+mark+stMuted.Render(age)+" ", selBgSeq)
-			row2 = marker + onBackground(fit(pad[1:]+stMuted.Render(s.Agent+" · ")+detailStyle.Render(detail), cw-1), selBgSeq)
+			row2 = marker + onBackground(fit(pad[1:]+stMuted.Render(agentText)+detailStyle.Render(detail), cw-1), selBgSeq)
 			row3 = marker + onBackground(fit(pad[1:]+infoLine(s, sn, w-6), cw-1), selBgSeq)
 		}
 		if bw > 0 {
@@ -500,6 +517,9 @@ func shortDir(dir string, w int) string {
 
 // renderMain returns the session header and terminal (or dialog) lines.
 func (m *model) renderMain(w, h int) ([]string, *tea.Cursor) {
+	if m.archView != nil {
+		return m.renderArchivePreview(w, h), nil
+	}
 	if m.cfg != nil {
 		return m.renderConfig(w, h), nil
 	}
@@ -652,6 +672,9 @@ func (m *model) renderMain(w, h int) ([]string, *tea.Cursor) {
 			msg = "  Not running. Press enter to resume this Claude conversation, or shift+enter to start a new one."
 		}
 		lines = append(lines, "", fit(stMuted.Render(msg), w))
+		if note := s.restoreNote(); note != "" {
+			lines = append(lines, "", fit(lipgloss.NewStyle().Foreground(colWorking).Render("  "+restoredMark+" Restored from the archive. "+displayPathsIn(note)), w))
+		}
 		for len(lines) < h {
 			lines = append(lines, strings.Repeat(" ", w))
 		}
@@ -954,6 +977,9 @@ func (m *model) renderFooter(w int) string {
 	}
 	if m.diff != nil {
 		return fit(stMuted.Render(m.diffFooter()), w)
+	}
+	if m.archView != nil {
+		return m.archiveFooter(w) // with the message after its buttons
 	}
 	if m.flash != "" && time.Since(m.flashAt) < 4*time.Second {
 		return fit(lipgloss.NewStyle().Foreground(colError).Render(" "+displayPathsIn(m.flash)), w)

@@ -25,7 +25,7 @@ import (
 // screen as a PNG, with the exited shell's restored output, a session
 // header with a long reply (replyScene), an exited Claude session's
 // conversation view (convScene), the config
-// screen ("c", testing an agent with t), the help opened from it (F1) and the api session's diff
+// screen ("c", testing an agent with t), the archive (archiveScene), the help opened from it (F1) and the api session's diff
 // preview ("d") below it, the folder picker (o on the worktree session),
 // the color picker (C; the sessions and a group have colors), the
 // right-click menu on the worktree session with its Group submenu,
@@ -416,6 +416,7 @@ editor = 'code "{dir}"'
 	both = append(append(both, blank), replyScene(t, exe, path)...)
 	both = append(append(both, blank), padScene(t, exe, path)...)
 	both = append(append(both, blank), convScene(t, exe, path)...)
+	both = append(append(both, blank), archiveScene(t, exe, path)...)
 
 	f, err := os.Create(out)
 	if err != nil {
@@ -549,6 +550,41 @@ say done
 	time.Sleep(300 * time.Millisecond)
 	shot := screenFromEmulator(h.emu)
 	t.Logf("conversation view:\n%s", h.screen())
+	h.send("q")
+	h.waitExit(10 * time.Second)
+	return shot
+}
+
+// archiveScene is the archive (A, #103) in place of the session list:
+// four archived sessions, newest first, one an earlier conversation R
+// replaced and one whose transcript is gone, with the newest one's
+// conversation on the right and the footer's buttons. The folders show
+// through an alias (src), so no temporary path shows.
+func archiveScene(t *testing.T, exe, path string) termshot.Screen {
+	t.Helper()
+	src := filepath.Join(t.TempDir(), "src")
+	api := filepath.Join(src, "api")
+	_ = os.MkdirAll(api, 0o755)
+	home := t.TempDir()
+	data, _ := json.Marshal([]map[string]any{{"id": "shot-arch-api", "name": "api", "agent": "claude", "dir": api, "created": time.Now(),
+		"claude_session_id": "66666666-6666-6666-6666-666666666666", "group": "app"}})
+	if err := os.WriteFile(filepath.Join(home, "sessions.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(home, "groups.json"), []byte(`{"groups":[{"name":"app"},{"name":"cli"}]}`), 0o600)
+	writeArchiveScene(t, home, src, time.Now())
+	cfg := filepath.Join(home, "config.toml")
+	_ = os.WriteFile(cfg, []byte("[[paths.alias]]\nprefix = '"+src+"'\nname = 'src'\n"), 0o644)
+	h := startHarnessSize(t, exe, append(envWith(home, path), "DECKHAND_CONFIG="+cfg), src, 120, 24)
+	h.waitFor("api", 10*time.Second)
+	h.send("A")
+	h.waitFor("Archive · 4", 5*time.Second)
+	h.waitFor("> why is search slow", 5*time.Second)
+	time.Sleep(300 * time.Millisecond)
+	shot := screenFromEmulator(h.emu)
+	t.Logf("archive:\n%s", h.screen())
+	h.send("\x1b")
+	h.waitGone("Archive · 4", 3*time.Second)
 	h.send("q")
 	h.waitExit(10 * time.Second)
 	return shot

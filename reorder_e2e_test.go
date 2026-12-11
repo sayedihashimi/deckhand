@@ -251,7 +251,7 @@ func TestE2ERemoveWithEnter(t *testing.T) {
 
 	h.send("\x1b[B") // down: select bravo
 	h.send("x")
-	h.waitFor(`Remove "sess-bravo" from the list? Y/n`, 5*time.Second)
+	h.waitFor(`Archive "sess-bravo"? It leaves the list; A brings it back. Y/n`, 5*time.Second)
 	h.send("\r")
 	waitShown := func(h *harness, want string) {
 		t.Helper()

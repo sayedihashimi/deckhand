@@ -150,13 +150,24 @@ func readSessionsFile() sessionsFile {
 			continue
 		}
 		s.status = StatusExited
-		s.detail = "⏎ restart"
-		if a, ok := agentByName(s.Agent); ok && a.CanResume() && s.Started {
-			s.detail = "⏎ resume"
-		}
+		s.detail = s.restingDetailLocked()
 		f.sessions = append(f.sessions, s)
 	}
 	return f
+}
+
+// restingDetailLocked is the detail of a saved session that hasn't run
+// yet in this deckhand: what enter does, after "restored from archive" for
+// one brought back from the archive.
+func (s *Session) restingDetailLocked() string {
+	d := "⏎ restart"
+	if a, ok := s.agent(); ok && a.CanResume() && s.Started {
+		d = "⏎ resume"
+	}
+	if s.Restored {
+		d = restoredDetail + " · " + d
+	}
+	return d
 }
 
 func loadSessions() []*Session { return readSessionsFile().sessions }

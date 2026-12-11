@@ -335,7 +335,7 @@ func TestWorktreeSessionLifecycle(t *testing.T) {
 	runCmd(m2, cmd)
 	m2.handleKey(tea.KeyPressMsg{Code: 'k', Text: "k"})
 	if len(m2.sessions) != 2 || !isDir(s.Worktree) || !refExists(r.root, "refs/heads/"+s.Branch) {
-		t.Errorf("k should remove only the session (%d sessions)", len(m2.sessions))
+		t.Errorf("k should archive only the session (%d sessions)", len(m2.sessions))
 	}
 
 	// A merged one is removed without asking more.
