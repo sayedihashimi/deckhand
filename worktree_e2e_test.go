@@ -331,8 +331,8 @@ resume = "claude --resume {id}"
 	}
 	codeOnly(resumed, "code repo, resume")
 	h.send("\x11")
-	h.send("x") // a plain session: removed from the list, nothing else
-	h.waitFor("and remove it?", 3*time.Second)
+	h.send("x") // a plain session: archived, nothing else
+	h.waitFor("and archive it?", 3*time.Second)
 	h.send("y")
 	h.waitGone("api:main", 5*time.Second)
 	if !isDir(clone) {
