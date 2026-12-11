@@ -493,7 +493,7 @@ func noWorktree(s *Session, why string) string {
 	} else {
 		s.Dir, s.CodeRepo = repo, ""
 	}
-	return fmt.Sprintf("%s%s, so it resumes in %s", strings.ToUpper(why[:1]), why[1:], displayPath(repo))
+	return fmt.Sprintf("%s, so it resumes in %s", upperFirst(why), displayPath(repo))
 }
 
 // restoreFolder handles a session whose folder is gone: it goes to its

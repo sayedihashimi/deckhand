@@ -37,9 +37,9 @@ func copyInput(dst io.Writer, src io.Reader, id string) {
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
-			debugf("to %s: %q", id[:8], buf[:n])
+			debugf("to %s: %q", shortID(id), buf[:n])
 			if _, werr := dst.Write(buf[:n]); werr != nil {
-				debugf("write to %s failed: %v", id[:8], werr)
+				debugf("write to %s failed: %v", shortID(id), werr)
 				return
 			}
 		}

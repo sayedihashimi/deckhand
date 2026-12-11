@@ -12,6 +12,9 @@ import (
 // Desktop notifications: a Windows toast when a session needs you or a
 // Claude session finishes its turn, while you aren't looking at deckhand.
 
+// notifyToast shows a session's notification. Tests replace it.
+var notifyToast = showToast
+
 type noticeKind int
 
 const (
