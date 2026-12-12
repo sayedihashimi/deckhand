@@ -80,6 +80,7 @@ func TestE2EGroups(t *testing.T) {
 	h.send("\x1b[B") // bravo
 	h.send("a")
 	h.waitFor(`Move "sess-bravo" to group`, 5*time.Second)
+	h.waitFor(assignHintEmpty, 3*time.Second)
 	for _, r := range "work" {
 		h.send(string(r))
 	}

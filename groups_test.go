@@ -409,6 +409,58 @@ func TestRenameGroup(t *testing.T) {
 	}
 }
 
+// The group box says that a new name makes a group while the field is
+// empty, then which way "+ new group" is while it isn't highlighted.
+func TestAssignHint(t *testing.T) {
+	m := groupedModel(t, "A@dotnet", "B")
+	selectByName(t, m, "B")
+	press(m, tea.KeyPressMsg{Code: 'a', Text: "a"})
+	box := func() string { return ansi.Strip(strings.Join(m.renderAssign(80), "\n")) }
+	lines := strings.Split(box(), "\n")
+	if len(lines) < 3 || !strings.Contains(lines[2], assignHintEmpty) {
+		t.Fatalf("empty field: no hint under it:\n%s", box())
+	}
+	// "dot" matches dotnet, so "+ new group" is second: ↓ reaches it.
+	typeText(m, "dot")
+	if got := box(); strings.Contains(got, assignHintEmpty) || !strings.Contains(got, assignHintDown) || !strings.Contains(got, `+ new group "dot"`) {
+		t.Errorf("typed, new group below:\n%s", got)
+	}
+	// On it, no hint; past it, ↑.
+	press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if got := box(); strings.Contains(got, assignHintDown) || strings.Contains(got, assignHintUp) {
+		t.Errorf("new group highlighted:\n%s", got)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if got := box(); !strings.Contains(got, assignHintUp) {
+		t.Errorf("past new group:\n%s", got)
+	}
+	// Only "+ new group" matches: it's highlighted, so no hint.
+	for range 3 {
+		press(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	typeText(m, "web")
+	if got := box(); strings.Contains(got, "to + new group") || strings.Contains(got, assignHintEmpty) {
+		t.Errorf("only new group:\n%s", got)
+	}
+	// An existing name: no "+ new group", no hint.
+	for range 3 {
+		press(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	typeText(m, "dotnet")
+	if got := box(); strings.Contains(got, "new group") || strings.Contains(got, assignHintEmpty) {
+		t.Errorf("existing name:\n%s", got)
+	}
+	// A narrow window cuts the box, and the hint, to fit.
+	for range 6 {
+		press(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	for _, l := range m.renderAssign(24) {
+		if w := ansi.StringWidth(l); w > 22 {
+			t.Errorf("narrow: line %d wide: %q", w, ansi.Strip(l))
+		}
+	}
+}
+
 func TestAssignGroup(t *testing.T) {
 	m := groupedModel(t, "A", "B", "C")
 	selectByName(t, m, "B")

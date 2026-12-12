@@ -518,7 +518,7 @@ Sessions can be filed under groups, for example by project, with headers you can
  4 ■ notes
 ```
 
-- **Making a group:** press `a` on a session, type a name and press enter (`+ new group "name"`). `a` also moves a session to another group, or to `(no group)`.
+- **Making a group:** press `a` on a session, type a new name and press enter (`+ new group "name"`). The box says so while its field is empty. If the name partly matches an existing group, that group is listed first and the box shows `↓ to + new group`; press `↓` to pick the new group instead. `a` also moves a session to another group, or to `(no group)`.
 - **Headers:** `▾` is open and `▸` folded; the count is how many sessions the group has. Every header also sums up its sessions on the right: `● N` need you (blinking, like a session), a spinner if any is working, and `✓ N` finished and unread. So a folded group still shows when something in it needs you, and `tab` opens a folded group when the next session that needs you is in it.
 - **On a header:** `space` or `enter` folds or unfolds the group (`←` folds, `→` unfolds), `r` renames it and `x` deletes it after asking. Deleting a group moves its sessions to `(no group)`; it never removes a session. `shift+↑/↓` moves the whole group, and `shift+home/end` moves it to the top or the bottom.
 - **On a session:** `shift+↑/↓` moves it within its group, and past the group's edge into the group above (at its end) or below (at its top), opening that group if it's folded. `shift+home/end` moves it to the top or the bottom of its group.

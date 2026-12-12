@@ -337,6 +337,16 @@ editor = 'code "{dir}"'
 	h.send("\x1b")
 	h.send("\x1b")
 	h.waitGone("Create PR", 3*time.Second)
+
+	// a on quiet-otter: the group box, with the hint that a new name
+	// makes a group. esc closes it.
+	h.send("a")
+	h.waitFor(assignHintEmpty, 5*time.Second)
+	time.Sleep(300 * time.Millisecond)
+	assignShot := screenFromEmulator(h.emu)
+	t.Logf("group box:\n%s", h.screen())
+	h.send("\x1b")
+	h.waitGone(assignHintEmpty, 3*time.Second)
 	h.send("\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A")
 
 	// The cli group collapsed (space on its header, four rows down), its
@@ -395,7 +405,7 @@ editor = 'code "{dir}"'
 	h.waitGone("New session", 3*time.Second)
 
 	// One image: the scene, the restored output, the long reply, the config screen, the
-	// help opened from it, the diff preview, the folder picker, the color picker, the right-click menu, the drag, the state filter, the new-session dialog's fuzzy jump and browsing in its list, with a blank row between
+	// help opened from it, the diff preview, the folder picker, the color picker, the right-click menu, the group box, the drag, the state filter, the new-session dialog's fuzzy jump and browsing in its list, with a blank row between
 	// them.
 	blank := make([]termshot.Cell, len(scene[0]))
 	for i := range blank {
@@ -409,6 +419,7 @@ editor = 'code "{dir}"'
 	both = append(append(both, blank), pickShot...)
 	both = append(append(both, blank), colorShot...)
 	both = append(append(both, blank), menuShot...)
+	both = append(append(both, blank), assignShot...)
 	both = append(append(both, blank), dragShot...)
 	both = append(append(both, blank), stateShot...)
 	both = append(append(both, blank), jumpShot...)
