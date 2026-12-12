@@ -877,6 +877,32 @@ func (m *model) assignTo(s *Session, c assignChoice) {
 	m.saveAll()
 }
 
+// Hints under the group box's field.
+const (
+	assignHintEmpty = "type a new name to make a group"
+	assignHintDown  = "↓ to + new group"
+	assignHintUp    = "↑ to + new group"
+)
+
+// assignHint is the muted line under the field: with it empty, that a
+// new name makes a group; once "+ new group" is listed but not
+// highlighted, which way it is. Otherwise there's none.
+func (m *model) assignHint(choices []assignChoice) string {
+	if strings.TrimSpace(m.assign.input.Value()) == "" {
+		return assignHintEmpty
+	}
+	hi := m.assign.hi
+	for i, c := range choices {
+		if c.create && i > hi {
+			return assignHintDown
+		}
+		if c.create && i < hi {
+			return assignHintUp
+		}
+	}
+	return ""
+}
+
 func (m *model) renderAssign(w int) []string {
 	a := m.assign
 	bw := min(max(36, ansi.StringWidth(a.s.Name)+24), w-2)
@@ -888,7 +914,11 @@ func (m *model) renderAssign(w int) []string {
 	}
 	out := []string{stBorder.Render(fitPlain(top, bw))}
 	out = append(out, line(a.input.View()))
-	for i, c := range m.assignChoices() {
+	choices := m.assignChoices()
+	if hint := m.assignHint(choices); hint != "" {
+		out = append(out, line(stMuted.Render(hint)))
+	}
+	for i, c := range choices {
 		text := c.name
 		switch {
 		case c.none:
