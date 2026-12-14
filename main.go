@@ -57,6 +57,12 @@ State is kept in %LOCALAPPDATA%\deckhand (override with DECKHAND_HOME).`)
 		}
 	}
 
+	// The TUI runs in a child process, so a crash can't leave the terminal
+	// broken (crash.go). Here, in the parent, that's all there is to do.
+	if code, supervised := runSupervised(); supervised {
+		os.Exit(code)
+	}
+
 	cfgErr := reloadConfig()
 	temp, notice := chooseInstance(forceTemp)
 	m := newInstanceModel(temp)
@@ -69,7 +75,11 @@ State is kept in %LOCALAPPDATA%\deckhand (override with DECKHAND_HOME).`)
 		m.flashAt = m.flashAt.Add(10 * time.Second)
 	}
 	enableKeyRecords()
-	_, err := tea.NewProgram(m, tea.WithOutput(programOutput())).Run()
+	opts := []tea.ProgramOption{tea.WithOutput(programOutput())}
+	if key := os.Getenv(testPanicEnv); key != "" {
+		opts = append(opts, tea.WithFilter(testPanicFilter(key)))
+	}
+	_, err := tea.NewProgram(m, opts...).Run()
 	disableKeyRecords()
 	if temp {
 		cleanupTempSessions(m.sessions, 5*time.Second)

@@ -52,19 +52,13 @@ It runs your normal Windows `claude.exe` (and `codex`, `gemini`, `pwsh`, `cmd`) 
 - [Diff preview](#diff-preview) · [Worktree sessions](#worktree-sessions) · [Pull requests](#pull-requests) · [Merging](#merging)
 - [Groups](#groups) · [Colors](#colors) · [Hiding the session list](#hiding-the-session-list) · [Opening a session's folder](#opening-a-sessions-folder) · [Path aliases](#path-aliases)
 - [Resuming](#resuming) · [More than one window](#more-than-one-window) · [Forking](#forking) · [Archive](#archive) · [Scratch pad](#scratch-pad) · [Output after a restart](#output-after-a-restart)
-- [Build](#build) · [Debugging](#debugging)
+- [Build](#build) · [Debugging](#debugging) · [Crashes](#crashes)
 
 ## Getting started
 
 You need Windows 10 (1809 or later) or Windows 11, [Go](https://go.dev/dl/) 1.27 or later to build it, and the agents you want to run on your `PATH`, such as Claude Code's `claude.exe`. Windows Terminal or WezTerm is recommended: in them, deckhand also gets shift+enter and other modified keys (see [Inside a session](#inside-a-session)).
 
-1. **Install it.** Either let Go install it in `%USERPROFILE%\go\bin`:
-
-   ```powershell
-   go install github.com/sayedihashimi/deckhand@latest
-   ```
-
-   or build it from a clone into a folder of your own:
+1. **Install it.** Build it from a clone into a folder of your own:
 
    ```powershell
    git clone https://github.com/sayedihashimi/deckhand
@@ -72,7 +66,7 @@ You need Windows 10 (1809 or later) or Windows 11, [Go](https://go.dev/dl/) 1.27
    go build -o $HOME\.local\bin\deckhand.exe .
    ```
 
-   Use a folder without spaces in its path, so Claude's hook commands work without quoting.
+   Use a folder without spaces in its path, so Claude's hook commands work without quoting. (`go install github.com/sayedihashimi/deckhand@latest` doesn't work for now: deckhand builds with a patched copy of a library through a `replace` in `go.mod`, which `go install` refuses. See [Crashes](#crashes).)
 
 2. **Put it on your PATH.** If that folder isn't on it yet, add it for your user and open a new terminal:
 
@@ -783,7 +777,6 @@ lines = 5000     # lines kept per session, 1 to 5000
 ## Build
 
 ```powershell
-go install github.com/sayedihashimi/deckhand@latest          # or, from a clone:
 go build -ldflags "-X main.version=0.1.0" -o $HOME\.local\bin\deckhand.exe .
 go test ./...                                              # unit tests
 go test -tags e2e -run TestE2EShell -v                     # drives deckhand in a real ConPTY
@@ -801,3 +794,11 @@ Install the binary in a folder without spaces in its path. Hook commands then do
 ## Debugging
 
 Set `DECKHAND_DEBUG=C:\path\to\log.txt` to log key presses and releases (as deckhand received them), whether win32-input-mode was turned on and why, the bytes forwarded to each agent, and notification errors. If a key does nothing, this log shows what the terminal actually sent. `DECKHAND_NOTIFY_LOG=C:\path\to\file` writes notifications to that file instead of showing them (the tests use this). Each session's hook events are in `%LOCALAPPDATA%\deckhand\sessions\<id>\events.jsonl`.
+
+## Crashes
+
+The TUI runs in a second deckhand process, started by the `deckhand` you ran, which only waits for it. If the TUI crashes, the first one puts the terminal back the way it was (out of the alternate screen, with mouse reports, win32-input-mode, bracketed paste and focus reports off), prints the panic, and saves it to `%LOCALAPPDATA%\deckhand\crashes\crash-<date>-<time>.log`. Please [open an issue](https://github.com/sayedihashimi/deckhand/issues) with that log. The `deckhand <command>` subcommands run in one process.
+
+If deckhand itself is killed (from Task Manager, say), the TUI ends with it, and the terminal can't be put back; close the tab, or run `deckhand` again and quit it.
+
+deckhand builds with a patched copy of [ultraviolet](https://github.com/charmbracelet/ultraviolet) (Bubble Tea's terminal library) in `third_party/ultraviolet`, which fixes a crash in its win32 input decoder. [third_party/README.md](third_party/README.md) says what changed.
