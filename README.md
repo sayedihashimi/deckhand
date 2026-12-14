@@ -240,9 +240,9 @@ Press `?` in the session list, or `F1` anywhere (also inside a session, the new-
 
 ![The help opened with ? in the session list: the session list's keys in full on the left; the keys inside a session, in the diff preview, for the mouse and in the new-session dialog on the right.](docs/img/help.png)
 
-Typing in the help filters it. Every letter is filter text, including `j`, `k`, `q` and space, so words like "jump" or "quit" can be typed. Keys that don't match are dimmed rather than hidden, so nothing moves while you type, and a group is dimmed when none of its keys match. A key matches when each word of the filter is found, ignoring case, in its keys or its description. The title shows the filter (`filter: arch`), or `no matches`, and the help scrolls to the first match. `backspace` deletes a character, `ctrl+u` clears the filter, and `esc` clears it first and closes the help on a second press.
+Typing in the help filters it. Every letter is filter text, including `j`, `k`, `q` and space, so words like "jump" or "quit" can be typed. The keys that match are drawn bold. Keys that don't match are dimmed rather than hidden, so nothing moves while you type, and a group is dimmed when none of its keys match. A key matches when each word of the filter is found, ignoring case, in its keys or its description. The title shows the filter (`filter: arch`), or `no matches`, and the help scrolls to the first match. `backspace` deletes a character, `ctrl+u` clears the filter, and `esc` clears it first and closes the help on a second press.
 
-![The help filtered by typing worktree: the two keys that start a worktree, n W in the session list and ctrl+t in the new-session dialog, in their normal colors; the other keys, and the groups with no match, dimmed.](docs/img/help-filter.png)
+![The help filtered by typing worktree: the two keys that start a worktree, n W in the session list and ctrl+t in the new-session dialog, drawn bold; the other keys, and the groups with no match, dimmed.](docs/img/help-filter.png)
 
 ### Session list
 

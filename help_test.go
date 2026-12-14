@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -540,6 +541,85 @@ func TestHelpFilterKeys(t *testing.T) {
 // With a filter, every entry is still drawn; the ones that don't match,
 // and the groups with no match, in the muted style; the ones that do in
 // their normal colors. The title shows the filter.
+// sgrBefore is the SGR sequence that ends right before the plain-text
+// byte offset pos of line (counted with escapes stripped), or "" when the
+// text there doesn't follow one.
+func sgrBefore(line string, pos int) string {
+	raw, plain := 0, 0
+	for raw < len(line) && plain < pos {
+		if loc := sgrRe.FindStringIndex(line[raw:]); loc != nil && loc[0] == 0 {
+			raw += loc[1]
+			continue
+		}
+		raw++
+		plain++
+	}
+	// Skip sequences at pos, keeping the last.
+	last := ""
+	for raw < len(line) {
+		loc := sgrRe.FindStringIndex(line[raw:])
+		if loc == nil || loc[0] != 0 {
+			break
+		}
+		last = line[raw : raw+loc[1]]
+		raw += loc[1]
+	}
+	return last
+}
+
+var sgrRe = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+
+// sgrBold reports whether an SGR sequence turns bold on. It skips the
+// arguments of extended colors (38;5;n, 38;2;r;g;b), whose numbers can be 1.
+func sgrBold(seq string) bool {
+	m := sgrRe.FindString(seq)
+	if m == "" {
+		return false
+	}
+	ps := strings.FieldsFunc(m[2:len(m)-1], func(r rune) bool { return r == ';' || r == ':' })
+	for i := 0; i < len(ps); i++ {
+		switch ps[i] {
+		case "1":
+			return true
+		case "38", "48", "58":
+			if i+1 < len(ps) && ps[i+1] == "5" {
+				i += 2
+			} else if i+1 < len(ps) && ps[i+1] == "2" {
+				i += 4
+			}
+		}
+	}
+	return false
+}
+
+func TestSgrBold(t *testing.T) {
+	for seq, want := range map[string]bool{
+		"\x1b[1m": true, "\x1b[1;38;2;1;2;3m": true, "\x1b[38;2;1;1;1m": false,
+		"\x1b[38;5;1m": false, "\x1b[38;5;1;1m": true, "\x1b[m": false, "": false, "\x1b[22m": false,
+	} {
+		if got := sgrBold(seq); got != want {
+			t.Errorf("sgrBold(%q) = %v, want %v", seq, got, want)
+		}
+	}
+}
+
+// helpEntryStyles finds e's first line in the help's lines and returns the
+// SGR sequences its keys and its description start with.
+func helpEntryStyles(lines []string, e helpEntry) (keySGR, descSGR string, ok bool) {
+	keys := withListKeys(e.keys)
+	// The entry's first line: its keys at the start of a column, then its
+	// description (in full, or the start of it when it wraps).
+	for _, desc := range []string{regexp.QuoteMeta(e.desc) + `(?:\s|$)`, regexp.QuoteMeta(e.desc[:min(len(e.desc), 10)])} {
+		re := regexp.MustCompile(`(?:^|\s{2})(` + regexp.QuoteMeta(keys) + `)\s+(` + desc + `)`)
+		for _, ln := range lines {
+			if m := re.FindStringSubmatchIndex(ansi.Strip(ln)); m != nil {
+				return sgrBefore(ln, m[2]), sgrBefore(ln, m[4]), true
+			}
+		}
+	}
+	return "", "", false
+}
+
 func TestHelpFilterRender(t *testing.T) {
 	m := testModel("api")
 	m.openHelp()
@@ -550,46 +630,33 @@ func TestHelpFilterRender(t *testing.T) {
 	if !strings.Contains(ansi.Strip(l.lines[0]), "filter: ARCHIVE it") || strings.Contains(plain, "no matches") {
 		t.Errorf("title: %q", ansi.Strip(l.lines[0]))
 	}
-	dim, normal := stHelpDim.Render("X"), stHelpKey.Render("X")
-	dimPrefix, normalPrefix := dim[:strings.Index(dim, "X")], normal[:strings.Index(normal, "X")]
+	prefix := func(s lipgloss.Style) string { r := s.Render("X"); return r[:strings.Index(r, "X")] }
+	dimPrefix, normalPrefix, hitKeyPrefix := prefix(stHelpDim), prefix(stHelpKey), prefix(stHelpHitKey)
 	if dimPrefix == normalPrefix || dimPrefix == "" {
 		t.Fatalf("the dim and key styles render alike (%q); is NO_COLOR set?", dimPrefix)
+	}
+	if !sgrBold(hitKeyPrefix) || !sgrBold(prefix(stHelpHit)) || sgrBold(dimPrefix) || sgrBold(normalPrefix) {
+		t.Fatalf("styles: hit key %q, hit %q, dim %q, key %q", hitKeyPrefix, prefix(stHelpHit), dimPrefix, normalPrefix)
 	}
 	matched := 0
 	for _, g := range helpGroups {
 		any := false
 		for _, e := range g.entries {
 			keys := withListKeys(e.keys)
-			// The entry's first line: its keys at the start of a column,
-			// then its description (in full, or the start of it when it
-			// wraps).
-			line := ""
-			for _, desc := range []string{regexp.QuoteMeta(e.desc) + `(\s|$)`, regexp.QuoteMeta(e.desc[:min(len(e.desc), 10)])} {
-				re := regexp.MustCompile(`(^|\s{2})` + regexp.QuoteMeta(keys) + `\s+` + desc)
-				for _, ln := range l.lines {
-					if re.MatchString(ansi.Strip(ln)) {
-						line = ln
-						break
-					}
-				}
-				if line != "" {
-					break
-				}
-			}
-			if line == "" {
+			keySGR, descSGR, ok := helpEntryStyles(l.lines, e)
+			if !ok {
 				t.Errorf("%s: %q %q isn't drawn", g.title, keys, e.desc)
 				continue
 			}
-			isDim := strings.Contains(line, dimPrefix+keys)
-			isNormal := strings.Contains(line, normalPrefix+keys)
 			if helpMatches(e, words) {
 				any = true
 				matched++
-				if !isNormal || isDim {
-					t.Errorf("%s: %q matches but isn't drawn normally: %q", g.title, keys, line)
+				// Bold, the keys still in the accent color.
+				if keySGR != hitKeyPrefix || !sgrBold(descSGR) {
+					t.Errorf("%s: %q matches but isn't drawn bold: keys %q, description %q", g.title, keys, keySGR, descSGR)
 				}
-			} else if !isDim || isNormal {
-				t.Errorf("%s: %q doesn't match but isn't dimmed: %q", g.title, keys, line)
+			} else if keySGR != dimPrefix || descSGR != dimPrefix || sgrBold(keySGR) || sgrBold(descSGR) {
+				t.Errorf("%s: %q doesn't match but isn't dimmed (or is bold): keys %q, description %q", g.title, keys, keySGR, descSGR)
 			}
 		}
 		title := stHelpGroup.Render(g.title)
@@ -606,6 +673,21 @@ func TestHelpFilterRender(t *testing.T) {
 		t.Errorf("%d entries match %q, want 1", matched, m.help.filter)
 	}
 
+	// No filter: every entry as before, keys in the accent color and
+	// nothing bold.
+	m.help.filter = ""
+	l = m.helpContent(96, 200)
+	for _, g := range helpGroups {
+		for _, e := range g.entries {
+			keySGR, descSGR, ok := helpEntryStyles(l.lines, e)
+			if !ok {
+				t.Errorf("no filter: %s: %q isn't drawn", g.title, e.keys)
+			} else if keySGR != normalPrefix || sgrBold(descSGR) {
+				t.Errorf("no filter: %s: %q: keys %q, description %q, want %q and not bold", g.title, e.keys, keySGR, descSGR, normalPrefix)
+			}
+		}
+	}
+
 	// Nothing matches: every entry is dimmed, and the title says so.
 	m.help.filter = "zzzz"
 	l = m.helpContent(96, 200)
@@ -614,6 +696,13 @@ func TestHelpFilterRender(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(l.lines, "\n"), normalPrefix+"enter") {
 		t.Error("with no matches, nothing should be drawn in the key color")
+	}
+	for _, g := range helpGroups {
+		for _, e := range g.entries {
+			if keySGR, descSGR, _ := helpEntryStyles(l.lines, e); sgrBold(keySGR) || sgrBold(descSGR) {
+				t.Errorf("no matches: %s: %q is bold", g.title, e.keys)
+			}
+		}
 	}
 }
 
