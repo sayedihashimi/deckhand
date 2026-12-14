@@ -22,6 +22,7 @@ Don't commit to `main` directly. For each change:
    gofmt -l .                      # must print nothing
    go vet ./...; go vet -tags e2e ./...
    go test ./...
+   go -C third_party/ultraviolet vet ./...; go -C third_party/ultraviolet test ./...  # the patched copy (below)
    go test -tags e2e -v -timeout 20m  # real ConPTY; ~4 min on CI, can pass 10 min locally
    $env:DECKHAND_SCREENSHOT="$env:TEMP\deckhand.png"; go test -tags e2e -run TestE2EScreenshot -v
    $env:DECKHAND_SCREENSHOTS="docs/img"; go test -tags e2e -run TestE2EReadmeShots -v -timeout 20m  # if a README shot changes
@@ -87,3 +88,5 @@ Bump the minor version for new features and the patch version for fixes. An inst
 - Never edit the user's `~/.claude/settings.json`. Claude status comes from per-session hooks passed with `--settings`.
 - e2e tests must not pick up the user's real config. `envWith` sets `DECKHAND_CONFIG` to an empty file, so tests that need a config append their own `DECKHAND_CONFIG`.
 - Tests must not exit or kill a real Claude during startup. Claude counts that against its fullscreen renderer and turns it off.
+- The TUI runs in a child process (`crash.go`, `crash_windows.go`): `deckhand` with no subcommand starts itself again with `DECKHAND_CRASH_OUTPUT` set and waits. After a crash the parent resets the terminal, prints the panic and saves a crash log in `crashes`. Subcommands don't do this. `DECKHAND_TEST_PANIC=<key>` makes that key panic on a goroutine (for `TestE2ECrashRestoresTerminal`). The child is in a job that kills it when the parent ends, so killing `deckhand` still frees the main-instance lock.
+- **Patched ultraviolet.** `go.mod` has `replace github.com/charmbracelet/ultraviolet => ./third_party/ultraviolet`: a copy of the upstream module with a fix for a crash in its win32 input decoder (#129). Don't edit the copy for anything else. While the `replace` is there, `go install github.com/sayedihashimi/deckhand@latest` fails, so the README says to build from a clone. When upstream has the fix, drop the copy as `third_party/README.md` says (remove the `replace`, the folder, the CI step and these notes, then `go mod tidy`).
