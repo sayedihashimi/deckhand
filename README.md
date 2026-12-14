@@ -236,9 +236,13 @@ Run `deckhand notify-test` to check that notifications appear. If they don't, ch
 
 ## Keys
 
-Press `?` in the session list, or `F1` anywhere (also inside a session, the new-session dialog and the config screen), for a summary of the keys, the status icons and where the config file is. The keys for where you pressed it come first, in full; the other groups follow in two columns as far as they fit, and `↑/↓` scrolls to the rest (the last line says how many more groups there are). `esc`, `?`, `F1` or `q` closes it and goes back to where you were, with nothing lost.
+Press `?` in the session list, or `F1` anywhere (also inside a session, the new-session dialog and the config screen), for a summary of the keys, the status icons and where the config file is. The keys for where you pressed it come first, in full; the other groups follow in two columns as far as they fit, and `↑/↓`, `PgUp/PgDn` or `Home/End` scrolls to the rest (the last line says how many more groups there are). `?` or `F1` closes it and goes back to where you were, with nothing lost; so does `esc` when there's no filter.
 
 ![The help opened with ? in the session list: the session list's keys in full on the left; the keys inside a session, in the diff preview, for the mouse and in the new-session dialog on the right.](docs/img/help.png)
+
+Typing in the help filters it. Every letter is filter text, including `j`, `k`, `q` and space, so words like "jump" or "quit" can be typed. Keys that don't match are dimmed rather than hidden, so nothing moves while you type, and a group is dimmed when none of its keys match. A key matches when each word of the filter is found, ignoring case, in its keys or its description. The title shows the filter (`filter: arch`), or `no matches`, and the help scrolls to the first match. `backspace` deletes a character, `ctrl+u` clears the filter, and `esc` clears it first and closes the help on a second press.
+
+![The help filtered by typing worktree: the two keys that start a worktree, n W in the session list and ctrl+t in the new-session dialog, in their normal colors; the other keys, and the groups with no match, dimmed.](docs/img/help-filter.png)
 
 ### Session list
 
@@ -279,7 +283,7 @@ Press `?` in the session list, or `F1` anywhere (also inside a session, the new-
 | A | Open the [archive](#archive) in place of the list: removed sessions and the conversations `R` replaced, to bring back or delete |
 | F3 | Hide or show the session list (see [Hiding the session list](#hiding-the-session-list)) |
 | F5 (or ctrl+q, ctrl+]) | Show the session list if it's hidden |
-| ? or F1 | Show the keys |
+| ? or F1 | Show the keys; type to filter them |
 | q (or ctrl+c) | Quit (Claude sessions can be resumed next time) |
 
 ### Inside a session
@@ -290,7 +294,7 @@ Press `?` in the session list, or `F1` anywhere (also inside a session, the new-
 | F3 | Hide or show the session list, so the session gets the full width |
 | F6 | Open the session's scratch pad, or move to it if it's open (see [Scratch pad](#scratch-pad)). `F6` in the pad closes it, and so does `esc` right after leaving the pad |
 | shift+PgUp / shift+PgDn | Scroll back through the output a page at a time |
-| F1 | Show the keys. deckhand keeps F1, so it doesn't reach the agent. `?` is typed text and goes to the agent. |
+| F1 | Show the keys; type to filter them. deckhand keeps F1, so it doesn't reach the agent. `?` is typed text and goes to the agent. |
 
 Modified keys that plain terminal input can't express, such as shift+enter (a new line in Claude), ctrl+enter and ctrl+tab, go to the agent in the keyboard protocol it asked for (kitty `CSI u`, or xterm modifyOtherKeys), and as plain enter/tab to apps that asked for neither. For deckhand to see those modifiers, the terminal it runs in has to report them. In Windows Terminal and WezTerm, deckhand turns on win32-input-mode for this. Without it, Windows turns shift+enter into plain enter and `ctrl+\` into ctrl+space. In other terminals, shift+enter may arrive as plain enter; Claude's `\` then enter still adds a new line.
 
@@ -705,7 +709,7 @@ You can run more than one deckhand at a time, like Notepad's windows:
 | / | Filter by name or folder; `esc` clears it |
 | PgUp/PgDn (or with shift) | Scroll the conversation |
 | esc or A | Back to the session list |
-| ? or F1 | Show the keys |
+| ? or F1 | Show the keys; type to filter them |
 
 ## Scratch pad
 

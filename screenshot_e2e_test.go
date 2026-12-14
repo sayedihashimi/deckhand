@@ -25,7 +25,7 @@ import (
 // screen as a PNG, with the exited shell's restored output, a session
 // header with a long reply (replyScene), an exited Claude session's
 // conversation view (convScene), the config
-// screen ("c", testing an agent with t), the archive (archiveScene), the help opened from it (F1) and the api session's diff
+// screen ("c", testing an agent with t), the archive (archiveScene), the help opened from it (F1, filtered by "agent") and the api session's diff
 // preview ("d") below it, the folder picker (o on the worktree session),
 // the color picker (C; the sessions and a group have colors), the
 // right-click menu on the worktree session with its Group submenu,
@@ -284,12 +284,17 @@ editor = 'code "{dir}"'
 	h.send("\x14x") // ctrl+t, then discard it
 	h.waitFor("Discarded the test session", 5*time.Second)
 
-	// F1 there: the help, with the config screen's keys first.
+	// F1 there: the help, with the config screen's keys first, filtered
+	// by typing "agent": the entries that don't match are dimmed.
 	h.send("\x1bOP")
 	h.waitFor("Keys · Config screen (c)", 5*time.Second)
+	h.send("agent")
+	h.waitFor("filter: agent", 3*time.Second)
 	time.Sleep(300 * time.Millisecond)
 	configHelp := screenFromEmulator(h.emu)
 	t.Logf("help from the config screen:\n%s", h.screen())
+	h.send("\x1b") // clears the filter
+	h.waitGone("filter: agent", 3*time.Second)
 	h.send("\x1b")
 	h.waitGone("Keys · Config screen (c)", 3*time.Second)
 	h.send("\x1b")
