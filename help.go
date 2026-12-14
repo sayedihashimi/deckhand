@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -88,7 +90,7 @@ var helpGroups = []helpGroup{
 		// back_key); withListKeys shows the configured ones in place of F3
 		// and F5.
 		{keys: "F3", desc: "hide / show this list", match: []string{defaultToggleKey, defaultBackKey, "ctrl+q", "ctrl+]"}, footer: "F3 list"},
-		{keys: "? F1", desc: "this help", match: []string{"?", "f1"}, footer: "? help"},
+		{keys: "? F1", desc: "this help; type to filter", match: []string{"?", "f1"}, footer: "? help"},
 		{keys: "q", desc: "quit; Claude sessions resume", match: []string{"q", "ctrl+c"}, footer: "q quit"},
 	}},
 	{helpTerminal, []helpEntry{
@@ -99,6 +101,8 @@ var helpGroups = []helpGroup{
 		// pad from the pad (padKey), and esc closes it right after leaving
 		// it (padTerminalKey).
 		{keys: "F6", desc: "notes; F6 closes", match: []string{defaultPadKey, "esc"}, footer: "F6 notes"},
+		// Not "type to filter" as in the other groups: it would wrap in the
+		// narrow right column the help gives this group.
 		{keys: "F1", desc: "this help", match: []string{"f1"}, footer: "F1 help"},
 	}},
 	{helpDiff, []helpEntry{
@@ -133,7 +137,7 @@ var helpGroups = []helpGroup{
 		{keys: "t ctrl+t", desc: "test it; ctrl+t: keep, discard", match: []string{"t", "ctrl+t"}},
 		{keys: "ctrl+s", desc: "save and apply", match: []string{"ctrl+s"}, footer: "ctrl+s save"},
 		{keys: "esc", desc: "leave without saving", match: []string{"esc"}, footer: "esc leave without saving"},
-		{keys: "F1", desc: "this help", match: []string{"f1"}, footer: "F1 help"},
+		{keys: "F1", desc: "this help; type to filter", match: []string{"f1"}, footer: "F1 help"},
 		{keys: "↑↓ tab", desc: "form: next / previous field", match: []string{"up", "down", "tab", "shift+tab"}, footer: "↑↓/tab move", when: hintForm},
 		{keys: "enter esc", desc: "form: done / cancel", match: []string{"enter", "esc"}, footer: "enter done · esc cancel", when: hintForm},
 		{keys: "ctrl+p", desc: "form: pick from your profile", match: []string{"ctrl+p"}, when: hintForm},
@@ -166,7 +170,7 @@ var helpGroups = []helpGroup{
 		{keys: "/", desc: "filter by name or folder", match: []string{"/"}, footer: "/ filter"},
 		{keys: "PgUp/Dn", desc: "scroll the conversation", match: []string{"pgup", "pgdown", "shift+pgup", "shift+pgdown"}},
 		{keys: "esc A", desc: "back to the session list", match: []string{"esc", "A"}, footer: "esc back"},
-		{keys: "? F1", desc: "this help", match: []string{"?", "f1"}, footer: "? help"},
+		{keys: "? F1", desc: "this help; type to filter", match: []string{"?", "f1"}, footer: "? help"},
 	}},
 }
 
@@ -230,6 +234,33 @@ type helpOverlay struct {
 	context    string // the group shown first: where it was opened from
 	scroll     int    // first content line shown, when it doesn't fit
 	scrollable bool   // it didn't fit when last drawn
+	// filter is what was typed: entries that don't match it are dimmed.
+	// seek asks the next draw to scroll to the first match.
+	filter string
+	seek   bool
+}
+
+// filterWords is the filter split into words; nil when there's none.
+func (h *helpOverlay) filterWords() []string {
+	if h == nil {
+		return nil
+	}
+	return strings.Fields(strings.ToLower(h.filter))
+}
+
+// helpMatches reports whether every word is found, ignoring case, in the
+// entry's keys (as shown) or its description. No words match everything.
+func helpMatches(e helpEntry, words []string) bool {
+	if len(words) == 0 {
+		return true
+	}
+	keys, desc := strings.ToLower(withListKeys(e.keys)), strings.ToLower(e.desc)
+	for _, w := range words {
+		if !strings.Contains(keys, w) && !strings.Contains(desc, w) {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *model) openHelp() { m.help = &helpOverlay{context: m.helpContextFor()} }
@@ -269,34 +300,62 @@ func helpOrder(context string) []helpGroup {
 	return out
 }
 
-// helpKey handles a key while the help is open: esc, ?, F1 or q close it
-// (focus is untouched, so it goes back to where it was), ↑↓ scroll it, and
-// everything else is ignored.
+// helpKey handles a key while the help is open. ? and F1 close it, and esc
+// clears the filter or, with none, closes it (focus is untouched, so it
+// goes back to where it was). The arrows, PgUp/PgDn and Home/End scroll it.
+// Printable characters, letters and space included, are filter text;
+// backspace and ctrl+u edit it. Everything else is ignored.
 func (m *model) helpKey(key string) {
+	h := m.help
 	switch key {
-	case "esc", "?", "f1", "q":
+	case "?", "f1":
 		m.help = nil
-	case "up", "k":
-		m.help.scroll--
-	case "down", "j":
-		m.help.scroll++
+		return
+	case "esc":
+		if h.filter == "" {
+			m.help = nil
+			return
+		}
+		h.filter = ""
+	case "up":
+		h.scroll--
+	case "down":
+		h.scroll++
 	case "pgup":
-		m.help.scroll -= 10
-	case "pgdown", "space":
-		m.help.scroll += 10
-	case "home", "g":
-		m.help.scroll = 0
-	case "end", "G":
-		m.help.scroll = 1 << 20 // clamped when drawn
+		h.scroll -= 10
+	case "pgdown":
+		h.scroll += 10
+	case "home":
+		h.scroll = 0
+	case "end":
+		h.scroll = 1 << 20 // clamped when drawn
+	case "backspace":
+		if _, n := utf8.DecodeLastRuneInString(h.filter); n > 0 {
+			h.filter = h.filter[:len(h.filter)-n]
+			h.seek = true
+		}
+	case "ctrl+u":
+		h.filter = ""
+	default:
+		if key == "space" {
+			key = " "
+		}
+		if r, n := utf8.DecodeRuneInString(key); n > 0 && n == len(key) && unicode.IsPrint(r) {
+			h.filter += key
+			h.seek = true
+		}
 	}
-	if m.help != nil && m.help.scroll < 0 {
-		m.help.scroll = 0
+	if h.scroll < 0 {
+		h.scroll = 0
 	}
 }
 
 var (
 	stHelpKey   = lipgloss.NewStyle().Foreground(colAccent)
 	stHelpGroup = lipgloss.NewStyle().Bold(true)
+	// An entry or group the filter doesn't match.
+	stHelpDim      = stMuted
+	stHelpDimGroup = stMuted.Bold(true)
 )
 
 // helpColumnWidth is the width helpColumn needs to show groups without
@@ -318,14 +377,15 @@ func helpColumnWidth(groups []helpGroup) int {
 // each group with its keys lined up. Long descriptions wrap under
 // themselves.
 func helpColumn(groups []helpGroup, width int) []string {
-	out, _ := helpColumnEnds(groups, width)
+	out, _, _ := helpColumnEnds(groups, width, nil)
 	return out
 }
 
-// helpColumnEnds is helpColumn, and the line after each group's last.
-func helpColumnEnds(groups []helpGroup, width int) ([]string, []int) {
-	var out []string
-	var ends []int
+// helpColumnEnds is helpColumn with entries that don't match words (and
+// groups with no entry that does) dimmed. It also returns the line after
+// each group's last, and the first line of each matching entry when there
+// are words.
+func helpColumnEnds(groups []helpGroup, width int, words []string) (out []string, ends, hits []int) {
 	for i, g := range groups {
 		if i > 0 {
 			out = append(out, fit("", width))
@@ -336,19 +396,32 @@ func helpColumnEnds(groups []helpGroup, width int) ([]string, []int) {
 		}
 		keyW += 2
 		descW := max(width-keyW, 8)
-		out = append(out, fit(stHelpGroup.Render(g.title), width))
+		groupStyle := stHelpDimGroup
 		for _, e := range g.entries {
+			if helpMatches(e, words) {
+				groupStyle = stHelpGroup
+				break
+			}
+		}
+		out = append(out, fit(groupStyle.Render(g.title), width))
+		for _, e := range g.entries {
+			keyStyle, descStyle := stHelpKey, lipgloss.NewStyle()
+			if !helpMatches(e, words) {
+				keyStyle, descStyle = stHelpDim, stHelpDim
+			} else if len(words) > 0 {
+				hits = append(hits, len(out))
+			}
 			for j, l := range strings.Split(ansi.Wrap(e.desc, descW, ""), "\n") {
 				k := ""
 				if j == 0 {
 					k = withListKeys(e.keys)
 				}
-				out = append(out, fit(stHelpKey.Render(fit(k, keyW))+l, width))
+				out = append(out, fit(keyStyle.Render(fit(k, keyW))+descStyle.Render(l), width))
 			}
 		}
 		ends = append(ends, len(out))
 	}
-	return out, ends
+	return out, ends, hits
 }
 
 // statusLegend is the status icons with their meanings, wrapped to width.
@@ -382,6 +455,8 @@ func (m *model) statusLegend(width int) []string {
 type helpLayout struct {
 	lines []string
 	ends  []int
+	hits  []int // the first line of each entry the filter matches
+	words []string
 }
 
 // helpGap is the space between the two columns, and helpMinCol the
@@ -394,8 +469,8 @@ const (
 // addColumns appends groups side by side, in columns w[0] and w[1] wide.
 func (l *helpLayout) addColumns(left, right []helpGroup, w [2]int) {
 	top := len(l.lines)
-	ll, le := helpColumnEnds(left, w[0])
-	rl, re := helpColumnEnds(right, w[1])
+	ll, le, lh := helpColumnEnds(left, w[0], l.words)
+	rl, re, rh := helpColumnEnds(right, w[1], l.words)
 	for i := 0; i < max(len(ll), len(rl)); i++ {
 		a, b := strings.Repeat(" ", w[0]), ""
 		if i < len(ll) {
@@ -409,16 +484,26 @@ func (l *helpLayout) addColumns(left, right []helpGroup, w [2]int) {
 	for _, e := range append(le, re...) {
 		l.ends = append(l.ends, top+e)
 	}
+	l.addHits(top, append(lh, rh...))
+}
+
+// addHits adds matching lines, offset by top, keeping them in order.
+func (l *helpLayout) addHits(top int, hits []int) {
+	for _, h := range hits {
+		l.hits = append(l.hits, top+h)
+	}
+	slices.Sort(l.hits)
 }
 
 // addColumn appends groups one under another, width wide.
 func (l *helpLayout) addColumn(groups []helpGroup, width int) {
 	top := len(l.lines)
-	lines, ends := helpColumnEnds(groups, width)
+	lines, ends, hits := helpColumnEnds(groups, width, l.words)
 	l.lines = append(l.lines, lines...)
 	for _, e := range ends {
 		l.ends = append(l.ends, top+e)
 	}
+	l.addHits(top, hits)
 }
 
 // packHelp splits groups into two columns w[0] and w[1] wide, each at most
@@ -465,7 +550,11 @@ func (m *model) helpContent(inner, rows int) helpLayout {
 		context = m.help.context
 	}
 	title := stTitle.Render("Keys") + stMuted.Render(" · "+context+"   esc, ? or F1 closes")
-	l := helpLayout{lines: []string{title, ""}}
+	words := m.help.filterWords()
+	if m.help != nil && m.help.filter != "" {
+		title = stTitle.Render("Keys") + stMuted.Render(" · "+context+"   filter: ") + stHelpKey.Render(m.help.filter)
+	}
+	l := helpLayout{lines: []string{title, ""}, words: words}
 	groups := helpOrder(context)
 	tail := m.helpTail(inner)
 	if inner-helpGap < 2*helpMinCol {
@@ -493,6 +582,9 @@ func (m *model) helpContent(inner, rows int) helpLayout {
 		}
 	}
 	l.lines = append(l.lines, tail...)
+	if len(words) > 0 && len(l.hits) == 0 {
+		l.lines[0] += stMuted.Render(" · no matches")
+	}
 	for i := range l.lines {
 		l.lines[i] = fit(l.lines[i], inner)
 	}
@@ -525,6 +617,13 @@ func (m *model) overlayHelp(behind []string, w, h int) []string {
 	if m.help.scrollable {
 		// Scroll, keeping the last row for "↑↓ scroll".
 		view := max(rows-1, 1)
+		if m.help.seek && len(layout.hits) > 0 {
+			// The filter changed: bring the first match into view, with
+			// the line above it (often its group's title).
+			if first := layout.hits[0]; first < m.help.scroll || first >= m.help.scroll+view {
+				m.help.scroll = max(first-1, 0)
+			}
+		}
 		m.help.scroll = min(m.help.scroll, len(content)-view)
 		end := m.help.scroll + view
 		more := stMuted.Render("↑↓ scroll")
@@ -546,6 +645,7 @@ func (m *model) overlayHelp(behind []string, w, h int) []string {
 	} else {
 		m.help.scroll = 0
 	}
+	m.help.seek = false
 
 	border := lipgloss.NewStyle().Foreground(colAccent)
 	panel := make([]string, 0, len(content)+2)
@@ -577,10 +677,14 @@ func (m *model) overlayHelp(behind []string, w, h int) []string {
 
 // helpFooter is the footer while the help is open.
 func (m *model) helpFooter() string {
+	scroll := ""
 	if m.help.scrollable {
-		return " ↑↓ scroll · esc, ? or F1 close"
+		scroll = " · ↑↓ scroll"
 	}
-	return " esc, ? or F1 close"
+	if m.help.filter != "" {
+		return " backspace, ctrl+u edit the filter" + scroll + " · esc clear · ? or F1 close"
+	}
+	return " type to filter" + scroll + " · esc, ? or F1 close"
 }
 
 // helpMouse scrolls the help with the wheel; other mouse events are ignored

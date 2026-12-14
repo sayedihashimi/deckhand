@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -257,7 +258,7 @@ func TestHelpOpenClose(t *testing.T) {
 	}{
 		{"? then esc", focusSidebar, tea.KeyPressMsg{Code: '?', Text: "?"}, tea.KeyPressMsg{Code: tea.KeyEscape}},
 		{"F1 then ?", focusSidebar, f1, tea.KeyPressMsg{Code: '?', Text: "?"}},
-		{"F1 then q", focusSidebar, f1, tea.KeyPressMsg{Code: 'q', Text: "q"}},
+		{"F1 then F1", focusSidebar, f1, f1},
 		// The session isn't running, so stay put rather than going through
 		// the terminal branch: F1 is checked before it.
 		{"F1 in a session then F1", focusTerminal, f1, f1},
@@ -272,8 +273,16 @@ func TestHelpOpenClose(t *testing.T) {
 		}
 		press(m, tea.KeyPressMsg{Code: tea.KeyDown}) // scrolls, doesn't close
 		press(m, tea.KeyPressMsg{Code: 'x', Text: "x"})
-		if m.help == nil || m.confirm != nil {
-			t.Errorf("%s: other keys should be swallowed", c.name)
+		press(m, tea.KeyPressMsg{Code: 'q', Text: "q"})
+		if m.help == nil || m.confirm != nil || m.help.filter != "xq" {
+			t.Errorf("%s: letters should go to the filter, not act", c.name)
+			continue
+		}
+		press(m, tea.KeyPressMsg{Code: tea.KeyF12}) // ignored
+		press(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		if m.help == nil || m.help.filter != "" {
+			t.Errorf("%s: ctrl+u should clear the filter", c.name)
+			continue
 		}
 		press(m, c.close)
 		if m.help != nil {
@@ -447,5 +456,233 @@ func TestConfigFooter(t *testing.T) {
 		if c.name != "screen" && strings.Contains(f, "ctrl+s") {
 			t.Errorf("%s footer has the screen's hints: %q", c.name, f)
 		}
+	}
+}
+
+// Keys while the help is open: printable characters (the old scroll and
+// close letters too) type a filter, backspace and ctrl+u edit it, esc
+// clears it and then closes, ? and F1 always close, and the arrows, PgUp/Dn
+// and Home/End still scroll.
+func TestHelpFilterKeys(t *testing.T) {
+	m := testModel("api")
+	m.width, m.height = 120, 32
+	m.openHelp()
+	for _, k := range []tea.KeyPressMsg{
+		{Code: 'j', Text: "j"}, {Code: 'k', Text: "k"}, {Code: 'g', Text: "g"},
+		{Code: 'G', Text: "G", Mod: tea.ModShift}, {Code: 'q', Text: "q"},
+		{Code: tea.KeySpace, Text: " "}, {Code: '1', Text: "1"}, {Code: '/', Text: "/"},
+	} {
+		press(m, k)
+	}
+	if m.help == nil || m.help.filter != "jkgGq 1/" {
+		t.Fatalf("filter = %q, want %q", m.help.filter, "jkgGq 1/")
+	}
+	if m.help.scroll != 0 {
+		t.Errorf("typing scrolled to %d", m.help.scroll)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.help.filter != "jkgGq 1" {
+		t.Errorf("after backspace %q", m.help.filter)
+	}
+	press(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	if m.help.filter != "" {
+		t.Errorf("after ctrl+u %q", m.help.filter)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyBackspace}) // nothing to delete
+	if m.help == nil || m.help.filter != "" {
+		t.Fatal("backspace on an empty filter should do nothing")
+	}
+
+	// Scrolling still works, with or without a filter.
+	m.help.filter = "a"
+	for _, c := range []struct {
+		key  tea.KeyPressMsg
+		want int
+	}{
+		{tea.KeyPressMsg{Code: tea.KeyDown}, 1},
+		{tea.KeyPressMsg{Code: tea.KeyPgDown}, 11},
+		{tea.KeyPressMsg{Code: tea.KeyUp}, 10},
+		{tea.KeyPressMsg{Code: tea.KeyPgUp}, 0},
+		{tea.KeyPressMsg{Code: tea.KeyEnd}, 1 << 20},
+		{tea.KeyPressMsg{Code: tea.KeyHome}, 0},
+	} {
+		press(m, c.key)
+		if m.help.scroll != c.want {
+			t.Errorf("%s: scroll %d, want %d", c.key, m.help.scroll, c.want)
+		}
+	}
+	m.helpMouse(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if m.help.scroll != 1 || m.help.filter != "a" {
+		t.Errorf("wheel: scroll %d filter %q", m.help.scroll, m.help.filter)
+	}
+
+	// esc clears the filter, then closes.
+	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.help == nil || m.help.filter != "" {
+		t.Fatalf("first esc should clear the filter, not close")
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.help != nil {
+		t.Error("second esc should close")
+	}
+
+	// ? and F1 close even with a filter.
+	for _, k := range []tea.KeyPressMsg{{Code: '?', Text: "?"}, {Code: tea.KeyF1}} {
+		m.openHelp()
+		m.help.filter = "arch"
+		press(m, k)
+		if m.help != nil {
+			t.Errorf("%s with a filter should close", k)
+		}
+	}
+}
+
+// With a filter, every entry is still drawn; the ones that don't match,
+// and the groups with no match, in the muted style; the ones that do in
+// their normal colors. The title shows the filter.
+func TestHelpFilterRender(t *testing.T) {
+	m := testModel("api")
+	m.openHelp()
+	m.help.filter = "ARCHIVE it"
+	l := m.helpContent(96, 200) // tall enough for every group
+	words := m.help.filterWords()
+	plain := ansi.Strip(strings.Join(l.lines, "\n"))
+	if !strings.Contains(ansi.Strip(l.lines[0]), "filter: ARCHIVE it") || strings.Contains(plain, "no matches") {
+		t.Errorf("title: %q", ansi.Strip(l.lines[0]))
+	}
+	dim, normal := stHelpDim.Render("X"), stHelpKey.Render("X")
+	dimPrefix, normalPrefix := dim[:strings.Index(dim, "X")], normal[:strings.Index(normal, "X")]
+	if dimPrefix == normalPrefix || dimPrefix == "" {
+		t.Fatalf("the dim and key styles render alike (%q); is NO_COLOR set?", dimPrefix)
+	}
+	matched := 0
+	for _, g := range helpGroups {
+		any := false
+		for _, e := range g.entries {
+			keys := withListKeys(e.keys)
+			// The entry's first line: its keys at the start of a column,
+			// then its description (in full, or the start of it when it
+			// wraps).
+			line := ""
+			for _, desc := range []string{regexp.QuoteMeta(e.desc) + `(\s|$)`, regexp.QuoteMeta(e.desc[:min(len(e.desc), 10)])} {
+				re := regexp.MustCompile(`(^|\s{2})` + regexp.QuoteMeta(keys) + `\s+` + desc)
+				for _, ln := range l.lines {
+					if re.MatchString(ansi.Strip(ln)) {
+						line = ln
+						break
+					}
+				}
+				if line != "" {
+					break
+				}
+			}
+			if line == "" {
+				t.Errorf("%s: %q %q isn't drawn", g.title, keys, e.desc)
+				continue
+			}
+			isDim := strings.Contains(line, dimPrefix+keys)
+			isNormal := strings.Contains(line, normalPrefix+keys)
+			if helpMatches(e, words) {
+				any = true
+				matched++
+				if !isNormal || isDim {
+					t.Errorf("%s: %q matches but isn't drawn normally: %q", g.title, keys, line)
+				}
+			} else if !isDim || isNormal {
+				t.Errorf("%s: %q doesn't match but isn't dimmed: %q", g.title, keys, line)
+			}
+		}
+		title := stHelpGroup.Render(g.title)
+		if !any {
+			title = stHelpDimGroup.Render(g.title)
+		}
+		if !strings.Contains(strings.Join(l.lines, "\n"), title) {
+			t.Errorf("group %q should be drawn %s", g.title, map[bool]string{true: "normally", false: "dimmed"}[any])
+		}
+	}
+	// Only the list's "x del: archive it; on a group: delete" has both
+	// words.
+	if matched != 1 {
+		t.Errorf("%d entries match %q, want 1", matched, m.help.filter)
+	}
+
+	// Nothing matches: every entry is dimmed, and the title says so.
+	m.help.filter = "zzzz"
+	l = m.helpContent(96, 200)
+	if !strings.Contains(ansi.Strip(l.lines[0]), "filter: zzzz · no matches") || len(l.hits) != 0 {
+		t.Errorf("no matches title: %q", ansi.Strip(l.lines[0]))
+	}
+	if strings.Contains(strings.Join(l.lines, "\n"), normalPrefix+"enter") {
+		t.Error("with no matches, nothing should be drawn in the key color")
+	}
+}
+
+func TestHelpMatches(t *testing.T) {
+	e := helpEntry{keys: "K R A", desc: "end; R: restart; A: archive"}
+	for f, want := range map[string]bool{
+		"": true, "arch": true, "ARCH": true, "restart arch": true, "k r": true,
+		"restart quit": false, "zz": false, "  ": true,
+	} {
+		if got := helpMatches(e, strings.Fields(strings.ToLower(f))); got != want {
+			t.Errorf("%q: %v, want %v", f, got, want)
+		}
+	}
+}
+
+// When the filter changes, the view scrolls to the first match if it's
+// off screen, and leaves it alone if it's showing.
+func TestHelpFilterScrollsToMatch(t *testing.T) {
+	m := testModel("api")
+	m.openHelp()
+	w, h := 60, 15 // one column, it scrolls
+	helpScreen(m, w, h)
+	// "picker: back to the form" is in the config group, far down. Space
+	// comes as the key "space".
+	for _, k := range []string{"p", "i", "c", "k", "e", "r", ":", "space", "b", "a", "c", "k"} {
+		m.helpKey(k)
+	}
+	if m.help.filter != "picker: back" {
+		t.Fatalf("filter %q", m.help.filter)
+	}
+	s, _ := helpScreen(m, w, h)
+	if !strings.Contains(s, "picker: back to the form") {
+		t.Errorf("the first match should be in view:\n%s", s)
+	}
+	at := m.help.scroll
+	if at == 0 {
+		t.Fatal("it should have scrolled")
+	}
+	// Scrolling by hand isn't undone by the next draw.
+	m.helpKey("down")
+	helpScreen(m, w, h)
+	if m.help.scroll != at+1 {
+		t.Errorf("scroll %d after down, want %d", m.help.scroll, at+1)
+	}
+	// A match that's already showing doesn't move the view.
+	m.helpKey("backspace")
+	helpScreen(m, w, h)
+	if m.help.scroll != at+1 {
+		t.Errorf("scroll %d after backspace, want %d (the match was showing)", m.help.scroll, at+1)
+	}
+	// Back to a match near the top: it scrolls up to it.
+	m.helpKey("ctrl+u")
+	for _, k := range []string{"s", "e", "l", "e", "c", "t", "space", "a", "space", "s", "e", "s", "s"} {
+		m.helpKey(k)
+	}
+	s, _ = helpScreen(m, w, h)
+	if !strings.Contains(s, "select a session") || m.help.scroll >= at {
+		t.Errorf("should scroll back up to the first match (scroll %d):\n%s", m.help.scroll, s)
+	}
+}
+
+func TestHelpFooterFilter(t *testing.T) {
+	m := testModel("api")
+	m.openHelp()
+	if f := m.helpFooter(); !strings.Contains(f, "type to filter") || !strings.Contains(f, "esc, ? or F1 close") {
+		t.Errorf("footer: %q", f)
+	}
+	m.help.filter = "x"
+	if f := m.helpFooter(); !strings.Contains(f, "esc clear") || !strings.Contains(f, "ctrl+u") {
+		t.Errorf("footer with a filter: %q", f)
 	}
 }

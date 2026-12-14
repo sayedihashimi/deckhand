@@ -350,6 +350,12 @@ editor = 'code "{dir}"'
 	h.send("?")
 	h.waitFor("New-session dialog", 5*time.Second)
 	shot("help")
+	// Typing filters it: what doesn't match "worktree" is dimmed.
+	h.send("worktree")
+	h.waitFor("filter: worktree", 3*time.Second)
+	shot("help-filter")
+	h.send("\x1b") // clears the filter
+	h.waitGone("filter: worktree", 3*time.Second)
 	h.send("\x1b")
 	h.waitGone("New-session dialog", 3*time.Second)
 

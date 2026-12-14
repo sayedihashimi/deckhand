@@ -894,8 +894,17 @@ func TestE2EHelp(t *testing.T) {
 	h.send("?")
 	h.waitFor("Keys · Session list", 5*time.Second) // the list's keys first
 	h.waitFor("New-session dialog", 2*time.Second)
-	h.waitFor("more group", 2*time.Second) // the rest scroll
+	h.waitFor("more group", 2*time.Second)     // the rest scroll
+	h.waitFor("type to filter", 2*time.Second) // the footer
 	t.Logf("help from the list:\n%s", h.screen())
+	// Typing filters it, q included (it doesn't quit); esc clears the
+	// filter, then closes.
+	h.send("quit")
+	h.waitFor("filter: quit", 3*time.Second)
+	h.waitFor("esc clear", 2*time.Second)
+	h.send("\x1b")
+	h.waitGone("filter: quit", 3*time.Second)
+	h.waitFor("New-session dialog", 2*time.Second)
 	h.send("\x1b")
 	h.waitGone("New-session dialog", 5*time.Second)
 	h.waitFor("No sessions yet", 2*time.Second)
