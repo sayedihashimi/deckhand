@@ -356,6 +356,9 @@ var (
 	// An entry or group the filter doesn't match.
 	stHelpDim      = stMuted
 	stHelpDimGroup = stMuted.Bold(true)
+	// An entry the filter matches, while there is one.
+	stHelpHitKey = stHelpKey.Bold(true)
+	stHelpHit    = lipgloss.NewStyle().Bold(true)
 )
 
 // helpColumnWidth is the width helpColumn needs to show groups without
@@ -382,7 +385,7 @@ func helpColumn(groups []helpGroup, width int) []string {
 }
 
 // helpColumnEnds is helpColumn with entries that don't match words (and
-// groups with no entry that does) dimmed. It also returns the line after
+// groups with no entry that does) dimmed, and those that do drawn bold. It also returns the line after
 // each group's last, and the first line of each matching entry when there
 // are words.
 func helpColumnEnds(groups []helpGroup, width int, words []string) (out []string, ends, hits []int) {
@@ -409,6 +412,7 @@ func helpColumnEnds(groups []helpGroup, width int, words []string) (out []string
 			if !helpMatches(e, words) {
 				keyStyle, descStyle = stHelpDim, stHelpDim
 			} else if len(words) > 0 {
+				keyStyle, descStyle = stHelpHitKey, stHelpHit
 				hits = append(hits, len(out))
 			}
 			for j, l := range strings.Split(ansi.Wrap(e.desc, descW, ""), "\n") {
