@@ -35,3 +35,8 @@ require (
 	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/text v0.31.0 // indirect
 )
+
+// A patched copy of ultraviolet that fixes a crash in its win32 input
+// decoder (#129). See third_party/README.md for what changed and when to
+// drop it.
+replace github.com/charmbracelet/ultraviolet => ./third_party/ultraviolet
