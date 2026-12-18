@@ -502,14 +502,15 @@ func costLabel(c *sessionCost, show string) string {
 
 // todayLabel is all sessions' spend today, for the list header: "$12.40
 // today", "~$3.10 today" (when any of it is estimated) or "1.2M tok today".
-func todayLabel(sessions []*Session, show string, now time.Time) string {
+// Spend doesn't leave the total when a session does (#131): archived rows
+// count (x, and the conversations R replaced), and gone is what left
+// without a row.
+func todayLabel(sessions []*Session, archived []*archiveEntry, gone goneToday, show string, now time.Time) string {
 	if show == costOff {
 		return ""
 	}
-	var usd float64
-	var tokens int
-	est := false
-	for _, s := range sessions {
+	usd, tokens, est := gone.today(now)
+	add := func(s *Session) {
 		s.mu.Lock()
 		u, n := s.Cost.today(now)
 		_, _, e := s.Cost.total()
@@ -518,6 +519,16 @@ func todayLabel(sessions []*Session, show string, now time.Time) string {
 		tokens += n
 		if e && u > 0 {
 			est = true
+		}
+	}
+	for _, s := range sessions {
+		add(s)
+	}
+	day := localDay(now)
+	for _, e := range archived {
+		// A row archived before today spent nothing today.
+		if e.Session != nil && localDay(e.Archived) == day {
+			add(e.Session)
 		}
 	}
 	if show == costTokens {
@@ -530,4 +541,55 @@ func todayLabel(sessions []*Session, show string, now time.Time) string {
 		return ""
 	}
 	return formatUSDLong(usd, est) + " today"
+}
+
+// goneToday is what sessions spent today that's no longer in the list or
+// the archive: a session removed without an archive row (a temporary
+// window, an agent test), an archive row deleted, or a conversation whose
+// transcript was gone when it was un-archived. It's kept in memory only.
+type goneToday struct {
+	day    string
+	usd    float64
+	tokens int
+	est    bool
+}
+
+// add counts what c spent today. The caller holds c's session lock, if any.
+func (g *goneToday) add(c *sessionCost, now time.Time) {
+	u, n := c.today(now)
+	if u <= 0 && n <= 0 {
+		return
+	}
+	if day := localDay(now); g.day != day {
+		*g = goneToday{day: day}
+	}
+	g.usd += u
+	g.tokens += n
+	if _, _, e := c.total(); e && u > 0 {
+		g.est = true
+	}
+}
+
+// today is what's counted for today's date.
+func (g goneToday) today(now time.Time) (usd float64, tokens int, estimate bool) {
+	if g.day != localDay(now) {
+		return 0, 0, false
+	}
+	return g.usd, g.tokens, g.est
+}
+
+// spentGone counts what s spent today as gone: s is leaving the list
+// without an archive row.
+func (m *model) spentGone(s *Session) {
+	s.mu.Lock()
+	m.gone.add(s.Cost, time.Now())
+	s.mu.Unlock()
+}
+
+// archivedRows is the archive's rows, none in a temporary window.
+func (m *model) archivedRows() []*archiveEntry {
+	if m.arch == nil {
+		return nil
+	}
+	return m.arch.Entries
 }

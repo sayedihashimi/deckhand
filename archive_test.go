@@ -572,3 +572,62 @@ func TestArchiveDeleteWhileRestoring(t *testing.T) {
 		t.Fatalf("restored %+v, %d rows left", m.sessions, len(m.arch.Entries))
 	}
 }
+
+// Today's total in the header doesn't drop when a session leaves the list
+// (#131): x archives it, R replaces its conversation, an archive row is
+// deleted, a temporary window removes one for good. Un-archiving doesn't
+// count it twice, and a row archived before today adds nothing.
+func TestHeaderTodayKeepsClosedSessions(t *testing.T) {
+	m, _ := archiveModel(t, "api", "docs", "web", "cli")
+	now := time.Now()
+	spent := func(usd float64) *sessionCost {
+		return &sessionCost{Day: localDay(now), Convs: map[string]*convCost{"c": {USD: usd}}}
+	}
+	for i, usd := range []float64{1, 2, 4, 8} {
+		m.sessions[i].Cost = spent(usd)
+	}
+	docs := m.sessions[1]
+	docs.Agent, docs.ClaudeSessionID, docs.Started = "claude", "conv-docs", true
+	label := func() string {
+		return todayLabel(m.sessions, m.archivedRows(), m.gone, costDollars, now)
+	}
+	want := label()
+	if !strings.HasPrefix(want, "$15") {
+		t.Fatalf("before: %q", want)
+	}
+	check := func(step string) {
+		t.Helper()
+		if got := label(); got != want {
+			t.Errorf("after %s: %q, want %q", step, got, want)
+		}
+	}
+
+	m.removeSession(m.sessions[0], true) // x
+	check("x")
+	m.archiveReplaced(docs) // R
+	docs.resetConversation()
+	check("R")
+	m.openArchive()
+	archKey(m, "enter") // un-archive the newest row, R's
+	m.archView = nil
+	if len(m.sessions) != 4 || len(m.arch.Entries) != 1 {
+		t.Fatalf("un-archive: %d sessions, %d rows", len(m.sessions), len(m.arch.Entries))
+	}
+	check("un-archive")
+	m.deleteArchived(m.arch.removeAll(nil)) // delete every row
+	check("deleting archive rows")
+	m.temp = true
+	m.removeSession(m.sessions[len(m.sessions)-1], true) // a temporary window has no archive
+	check("x in a temporary window")
+
+	// A row archived yesterday, whose cost is from yesterday, adds nothing.
+	old := archived("old", "old", now.Add(-48*time.Hour))
+	old.Session.Cost = &sessionCost{Day: "2001-01-01", Convs: map[string]*convCost{"o": {USD: 50}}}
+	m.arch.add(old)
+	check("an old row")
+
+	// What's gone is counted for its own day only.
+	if u, _, _ := m.gone.today(now.Add(48 * time.Hour)); u != 0 {
+		t.Errorf("gone spend two days later: %v", u)
+	}
+}
