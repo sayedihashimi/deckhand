@@ -134,7 +134,7 @@ func (m *model) renderSidebar(w, h int) []string {
 	// Today's spend, on the right ("$12.40 today"). Short of room it
 	// drops "today", then "n need you" takes its place.
 	if !m.filtering() && m.filterInput == nil {
-		if today := todayLabel(m.sessions, costConfigNow().show, time.Now()); today != "" {
+		if today := todayLabel(m.sessions, m.archivedRows(), m.gone, costConfigNow().show, time.Now()); today != "" {
 			for _, t := range []string{today, strings.TrimSuffix(today, " today")} {
 				right := stMuted.Render(t + " ")
 				if badge != "" {

@@ -203,7 +203,7 @@ statusline = true        # false: don't add deckhand's status line; only the est
 "claude-opus-5-5" = { input = 4, output = 20, cache_read = 0.2 }
 ```
 
-**Today** counts what each session spent since local midnight: deckhand keeps each session's total at the start of the day. For a conversation it sees for the first time, spending before midnight is left out using the transcript's timestamps.
+**Today** counts what each session spent since local midnight: deckhand keeps each session's total at the start of the day. For a conversation it sees for the first time, spending before midnight is left out using the transcript's timestamps. Closing a session doesn't take its spend out of the total: archived sessions and conversations `R` replaced still count, and so does a session that's gone for good, until deckhand restarts.
 
 ## Notifications
 

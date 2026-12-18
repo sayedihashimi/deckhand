@@ -289,6 +289,7 @@ func (m *model) removeSession(s *Session, archive bool) bool {
 	}
 	s.Kill()
 	if !archive {
+		m.spentGone(s) // no row keeps its spend for today's total
 		removeSessionFiles(s.ID)
 	}
 	m.sessions = slices.Delete(m.sessions, i, i+1)

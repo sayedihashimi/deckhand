@@ -47,6 +47,7 @@ type model struct {
 	temp bool
 
 	costSavedAt time.Time // when sessions.json was last saved for a cost change
+	gone        goneToday // spend today that left the list without an archive row (cost.go)
 	sel         int
 	scroll      int
 	wheelFrom   *listSel // the selection when the wheel last scrolled the list (listwheel.go)

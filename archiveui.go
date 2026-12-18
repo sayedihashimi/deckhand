@@ -120,6 +120,7 @@ func (m *model) archiveRemoved(s *Session) error {
 // archive, with s's saved output. s isn't running.
 func (m *model) archiveReplaced(s *Session) {
 	if m.temp {
+		m.spentGone(s) // R clears its cost, and there's no row to keep it
 		return
 	}
 	s.mu.Lock()
@@ -399,6 +400,9 @@ func (m *model) deleteArchived(gone []*archiveEntry) {
 		return slices.ContainsFunc(m.sessions, func(s *Session) bool { return s.ID == id })
 	}
 	for _, e := range gone {
+		if e.Session != nil {
+			m.spentGone(e.Session)
+		}
 		deleteArchiveFiles(e, inUse)
 		if m.archView != nil {
 			delete(m.archView.previews, e.ID())
@@ -534,6 +538,7 @@ func (m *model) archiveRestored(msg archiveRestoredMsg) {
 		s.ClaudeSessionID = uuid.NewString()
 		s.Started = false
 		s.TranscriptPath = ""
+		m.spentGone(s)
 		s.Cost = nil
 		note = joinNotes("Its transcript is gone, so it starts a fresh conversation", note)
 	}

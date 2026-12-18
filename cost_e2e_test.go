@@ -87,4 +87,20 @@ say hookapp done
 	if !strings.Contains(string(saved), `"usd": 1.84`) {
 		t.Errorf("sessions.json lacks the cost:\n%s", saved)
 	}
+
+	// Archived with x, its spend stays in today's total (#131), also after
+	// a restart, from archive.json.
+	h = startHarness(t, exe, env, t.TempDir())
+	h.waitFor("$1.84 today", 15*time.Second)
+	h.send("x")
+	h.waitFor("A brings it back. Y/n", 5*time.Second)
+	h.send("y")
+	h.waitFor("Archived", 10*time.Second)
+	h.waitFor("$1.84 today", 5*time.Second)
+	h.send("q")
+	h.waitExit(10 * time.Second)
+	h = startHarness(t, exe, env, t.TempDir())
+	h.waitFor("$1.84 today", 15*time.Second)
+	h.send("q")
+	h.waitExit(10 * time.Second)
 }
