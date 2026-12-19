@@ -429,6 +429,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseMsg:
+		if debugging() {
+			if s, ok := m.mouseLog(msg); ok {
+				debugf("%s", s)
+			}
+		}
 		return m, m.handleMouse(msg)
 	}
 	if m.focus == focusDialog && m.dialog != nil {

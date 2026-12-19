@@ -16,12 +16,23 @@ var (
 	debugMu   sync.Mutex
 )
 
-func debugf(format string, args ...any) {
+func openDebug() {
 	debugOnce.Do(func() {
 		if p := os.Getenv("DECKHAND_DEBUG"); p != "" {
 			debugFile, _ = os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		}
 	})
+}
+
+// debugging reports whether debugf writes anywhere, so that callers can skip
+// building a log line nobody reads.
+func debugging() bool {
+	openDebug()
+	return debugFile != nil
+}
+
+func debugf(format string, args ...any) {
+	openDebug()
 	if debugFile == nil {
 		return
 	}
