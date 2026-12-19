@@ -402,7 +402,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		msg = tea.KeyPressMsg(keyCase(tea.Key(msg)))
-		debugf("key press %q code=%d mod=%d", msg.String(), msg.Code, msg.Mod)
+		if debugging() {
+			debugf("key press %s", m.keyLog(tea.Key(msg)))
+		}
 		if lockOrModifierKey(msg.Code) {
 			return m, nil
 		}
@@ -413,7 +415,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleKey(msg)
 
 	case tea.KeyReleaseMsg:
-		debugf("key release %q code=%d mod=%d", msg.String(), msg.Code, msg.Mod)
+		if debugging() {
+			debugf("key release %s", m.keyLog(tea.Key(msg)))
+		}
 		if lockOrModifierKey(msg.Code) {
 			return m, nil
 		}
@@ -620,7 +624,13 @@ func (m *model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			// Typing returns to the live view.
 			s.ScrollToBottom()
-			debugf("key %q %+v", key, k)
+			if debugging() {
+				if debugBytes() || !typesText(tea.Key(k)) {
+					debugf("key %q %+v", key, k)
+				} else {
+					debugf("key (text) to terminal")
+				}
+			}
 			s.SendKey(toUVKey(k))
 		}
 		return m, nil
