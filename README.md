@@ -793,7 +793,7 @@ Install the binary in a folder without spaces in its path. Hook commands then do
 
 ## Debugging
 
-Set `DECKHAND_DEBUG=C:\path\to\log.txt` to log key presses and releases (as deckhand received them), whether win32-input-mode was turned on and why, the bytes forwarded to each agent, and notification errors. If a key does nothing, this log shows what the terminal actually sent. `DECKHAND_NOTIFY_LOG=C:\path\to\file` writes notifications to that file instead of showing them (the tests use this). Each session's hook events are in `%LOCALAPPDATA%\deckhand\sessions\<id>\events.jsonl`.
+Set `DECKHAND_DEBUG=C:\path\to\log.txt` to log key presses and releases (as deckhand received them), whether win32-input-mode was turned on and why, mouse clicks, releases and wheel turns (where they landed: the list row hit, or what took them, such as an open dialog or menu), the bytes forwarded to each agent, and notification errors. If a key or a click does nothing, this log shows what the terminal actually sent. To see the raw input as well, set `TEA_TRACE=C:\path\to\trace.txt` (Bubble Tea's input trace): a click is an SGR mouse report, `ESC [<0;x;yM`, which in win32-input-mode arrives one character per record, as `\x1b[0;0;27;1;0;1_\x1b[0;0;91;1;0;1_\x1b[0;0;60;1;0;1_…` (27, 91 and 60 are ESC, `[` and `<`). If a click doesn't show up there either, the terminal didn't send it. `DECKHAND_NOTIFY_LOG=C:\path\to\file` writes notifications to that file instead of showing them (the tests use this). Each session's hook events are in `%LOCALAPPDATA%\deckhand\sessions\<id>\events.jsonl`.
 
 ## Crashes
 
