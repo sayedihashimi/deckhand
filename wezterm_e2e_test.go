@@ -145,3 +145,54 @@ func TestE2EWezTermCtrlBackslashRelease(t *testing.T) {
 	h.wtType("q")
 	h.waitExit(10 * time.Second)
 }
+
+// A left click in the list selects the session, with deckhand in
+// win32-input-mode as in WezTerm: the press and the release arrive
+// separately, as a real click's do, and the console hands each mouse report
+// on as characters in key records. DECKHAND_DEBUG logs each click with the
+// row it hit (#133).
+func TestE2EWezTermListClick(t *testing.T) {
+	exe := buildDeckhand(t)
+	home := savedThree(t)
+	logPath := filepath.Join(t.TempDir(), "debug.log")
+	env := append(weztermEnv(home, os.Getenv("SystemRoot")+`\System32`), "DECKHAND_DEBUG="+logPath)
+	h := startHarness(t, exe, env, t.TempDir())
+	h.waitOrder("sess-alpha", "sess-bravo", "sess-charlie")
+
+	for _, name := range []string{"sess-charlie", "sess-alpha", "sess-bravo"} {
+		_, y := h.screenPos(name)
+		h.send(fmt.Sprintf("\x1b[<0;7;%dM", y+1))
+		time.Sleep(50 * time.Millisecond)
+		h.send(fmt.Sprintf("\x1b[<0;7;%dm", y+1))
+		deadline := time.Now().Add(3 * time.Second)
+		for !h.selected(name) {
+			if time.Now().After(deadline) {
+				t.Fatalf("a click on %s didn't select it; screen:\n%s", name, h.screen())
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	h.wtType("q")
+	h.waitExit(10 * time.Second)
+
+	log, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`mouse click left x=6`, `session "sess-charlie"`, `mouse release left`} {
+		if !strings.Contains(string(log), want) {
+			t.Errorf("debug log lacks %q:\n%s", want, log)
+		}
+	}
+}
+
+// selected reports whether the list's selection bar is on the session
+// named name.
+func (h *harness) selected(name string) bool {
+	for _, line := range strings.Split(h.sidebarText(), "\n") {
+		if strings.HasPrefix(line, "▌") && strings.Contains(line, name) {
+			return true
+		}
+	}
+	return false
+}
